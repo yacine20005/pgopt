@@ -258,7 +258,7 @@ Une relation est en forme normale de Boyce-Codd (BCNF) si, pour toute dépendanc
   \item \textbf{3NF et BCNF} : les dépendances transitives sont éliminées par décomposition : les attributs constructeur (\texttt{name}, \texttt{country}) résident dans \texttt{manufacturers} (et non dans \texttt{models} ni \texttt{vehicles}) ; les attributs modèle (\texttt{segment}, \texttt{fuel\_type}) résident dans \texttt{models} ; les données concession (\texttt{name}, \texttt{city}, \texttt{region}) résident dans \texttt{dealerships}. Dans chaque relation, tout déterminant non trivial (\texttt{id}, \texttt{vin}, \texttt{email}, \texttt{manufacturers.name}, \texttt{(manufacturer\_id, name)}) est une super-clé.
 \end{enumerate}
 
-\textbf{Absence délibérée d'index secondaires initiaux.} PostgreSQL crée un index B-tree sur les clés primaires et les contraintes \texttt{UNIQUE}, mais \emph{pas} automatiquement sur les clés étrangères. J'ai volontairement laissé les 6 clés étrangères du schéma sans index secondaire à l'initialisation afin de démontrer leur coût en jointure (\texttt{S05}) et en suppression parente (\texttt{S11}, \texttt{UNINDEXED\_FOREIGN\_KEY}).
+\textbf{Absence délibérée d'index secondaires initiaux.} PostgreSQL crée un index B-tree sur les clés primaires et les contraintes \texttt{UNIQUE}, mais \emph{pas} automatiquement sur les clés étrangères. J'ai volontairement laissé 6 des 7 clés étrangères du schéma sans index secondaire à l'initialisation (seule \texttt{models.manufacturer\_id} étant couverte par sa contrainte \texttt{UNIQUE}) afin de démontrer leur coût en jointure (\texttt{S05}) et en suppression parente (\texttt{S11}, \texttt{UNINDEXED\_FOREIGN\_KEY}).
 
 % ============================================================================
 % 5. IMPLÉMENTATION DU MOTEUR ET DES INTERFACES
@@ -457,10 +457,10 @@ J'ai utilisé cet assistant pour l'analyse croisée des supports de cours et du 
   \item \emph{« Analyse le sujet n°9 et les supports de cours BDD afin d'identifier les choix techniques et ponts théoriques pertinents. »} $\rightarrow$ J'ai retenu un moteur 100\,\% déterministe sans appel LLM, avec schéma automobile BCNF et double validation (\texttt{HypoPG} + benchmark MD5).
   \item \emph{« Utilisons Pydantic pour simplifier et dégraisser le parseur JSON. »} $\rightarrow$ Refactoring de \texttt{PlanNode} réduisant le parseur à 60 lignes.
   \item \emph{« Lance des \texttt{/ponytail-review} pour gagner en simplicité et corriger les défauts avant de poursuivre. »} $\rightarrow$ Suppression de code mort, correction du calcul de rang P95, échappement Rich/PostgreSQL et garde de concurrence dans le TUI.
-  \item \emph{« Améliore l'interface TUI avec un dark mode pitch-black adapté à un écran OLED, avec captures vidéo et PNG pour vérification à distance. »} $\rightarrow$ Refonte \texttt{Textual} thème \texttt{oled-black}, contrôle visuel de chaque capture et validation de 52 tests automatisés.
+  \item \emph{« Améliore l'interface TUI avec un dark mode pitch-black adapté à un écran OLED, avec captures vidéo et PNG pour vérification à distance. »} $\rightarrow$ Refonte \texttt{Textual} thème \texttt{oled-black}, contrôle visuel de chaque capture et validation de 55 tests automatisés.
 \end{enumerate}
 
 \subsection{Vérification et responsabilité}
-J'ai exécuté et vérifié localement chaque module, requête SQL, calcul statistique, capture d'interface et résultat chiffré figurant dans ce rapport sur la base PostgreSQL 16 de test (lint \texttt{ruff} sans erreur, 52 tests unitaires et d'intégration réussis, benchmark \texttt{medium} vérifié avec 12/12 équivalences MD5 exactes). J'assume l'entière responsabilité du contenu produit et je suis en mesure d'en expliquer chaque mécanisme lors de la démonstration et de la soutenance orale.
+J'ai exécuté et vérifié localement chaque module, requête SQL, calcul statistique, capture d'interface et résultat chiffré figurant dans ce rapport sur la base PostgreSQL 16 de test (lint \texttt{ruff} sans erreur, 55 tests unitaires et d'intégration réussis, benchmark \texttt{medium} vérifié avec 12/12 équivalences MD5 exactes). J'assume l'entière responsabilité du contenu produit et je suis en mesure d'en expliquer chaque mécanisme lors de la démonstration et de la soutenance orale.
 
 \end{document}

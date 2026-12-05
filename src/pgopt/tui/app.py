@@ -75,7 +75,19 @@ def _format_sql_display(sql: str) -> str:
     stripped = sql.strip()
     if "\n" in stripped:
         return stripped
-    return _CLAUSE_RE.sub("\n", stripped)
+
+    def _replace(match: re.Match[str]) -> str:
+        prefix = stripped[: match.start()]
+        if prefix.count("(") != prefix.count(")") or prefix.count("'") % 2 != 0:
+            return match.group(0)
+        return "\n"
+
+    return _CLAUSE_RE.sub(_replace, stripped)
+
+
+def _signed_pct(delta: float) -> str:
+    """Format a relative percentage delta with explicit sign and no '-0.0%'."""
+    return "0.0%" if abs(delta) < 0.05 else f"{delta:+.1f}%"
 
 
 def _compact_num(val: float) -> str:
@@ -134,7 +146,7 @@ class PgOptApp(App[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+r", "analyze", "Analyze", priority=True),
         Binding("ctrl+b", "benchmark", "Benchmark", priority=True),
-        Binding("ctrl+a", "audit", "Audit", priority=True),
+        Binding("ctrl+a", "audit", "Audit"),
         Binding("ctrl+l", "apply_rewrite", "Apply Rewrite", priority=True),
         Binding("f1", "show_tab('tab-plan')", "Plan", show=False),
         Binding("f2", "show_tab('tab-recos')", "Recs", show=False),
@@ -391,10 +403,11 @@ class PgOptApp(App[None]):
             self.query_one("#activity-status", Static).update("[#f43f5e]Editor is empty.[/]")
             return
         self.busy = True
+        scenario_id = self.active_scenario_id
         self.query_one("#activity-status", Static).update(
             "[#22c55e]Running Before/After benchmark (1 warmup + 3 runs)…[/]"
         )
-        self._run_benchmark_worker(sql)
+        self._run_benchmark_worker(sql, scenario_id)
 
     def action_audit(self) -> None:
         if self.busy:
@@ -422,13 +435,13 @@ class PgOptApp(App[None]):
             self.call_from_thread(self._set_busy, False)
 
     @work(thread=True)
-    def _run_benchmark_worker(self, sql: str) -> None:
+    def _run_benchmark_worker(self, sql: str, scenario_id: str | None) -> None:
         try:
             norm_sql = " ".join(sql.split())
             matched = (
-                get_scenario(self.active_scenario_id)
-                if self.active_scenario_id
-                and norm_sql == " ".join(get_scenario(self.active_scenario_id).sql.split())
+                get_scenario(scenario_id)
+                if scenario_id
+                and norm_sql == " ".join(get_scenario(scenario_id).sql.split())
                 else None
             )
             if matched is not None:
@@ -630,14 +643,16 @@ class PgOptApp(App[None]):
             if res.buffers_before > 0
             else 0.0
         )
+        buf_delta_str = _signed_pct(-buf_drop)
+        cost_delta_str = _signed_pct(-res.cost_reduction_pct)
         self.query_one("#bench-kpi-speedup", Static).update(
             _kpi_markup("SPEEDUP", f"{res.speedup:.2f}x", "#22c55e" if res.speedup >= 1.5 else "#f59e0b")
         )
         self.query_one("#bench-kpi-buf", Static).update(
-            _kpi_markup("BUFFERS", f"{-buf_drop:+.1f}%", "#38bdf8")
+            _kpi_markup("BUFFERS", buf_delta_str, "#38bdf8")
         )
         self.query_one("#bench-kpi-cost", Static).update(
-            _kpi_markup("COST DROP", f"-{res.cost_reduction_pct:.1f}%", "#a78bfa")
+            _kpi_markup("COST DROP", cost_delta_str, "#a78bfa")
         )
         self.query_one("#bench-kpi-equiv", Static).update(
             _kpi_markup(
@@ -649,13 +664,12 @@ class PgOptApp(App[None]):
 
         table = self.query_one("#bench-table", DataTable)
         table.clear()
-        eq_str = "OK (MD5 exact)" if res.results_equivalent else "MISMATCH"
         table.add_rows(
             [
                 ("Median Time", f"{res.before.median_ms:.2f} ms", f"{res.after.median_ms:.2f} ms", f"{res.speedup:.2f}x"),
                 ("P95 Time", f"{res.before.p95_ms:.2f} ms", f"{res.after.p95_ms:.2f} ms", "—"),
-                ("Planner Cost", f"{res.before.total_cost:,.1f}", f"{res.after.total_cost:,.1f}", f"-{res.cost_reduction_pct:.1f}%"),
-                ("Shared Buffers", f"{res.buffers_before:,}", f"{res.buffers_after:,}", eq_str),
+                ("Planner Cost", f"{res.before.total_cost:,.1f}", f"{res.after.total_cost:,.1f}", cost_delta_str),
+                ("Shared Buffers", f"{res.buffers_before:,}", f"{res.buffers_after:,}", buf_delta_str),
                 (
                     "Plan Summary",
                     _truncate(res.before.plan_summary, 28),

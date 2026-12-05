@@ -113,11 +113,6 @@ Screen {
     background: #0ea5e9;
 }
 
-.btn-primary:disabled {
-    background: #18181b;
-    color: #52525b;
-}
-
 .btn-success {
     background: #15803d;
     color: #ffffff;
@@ -126,11 +121,6 @@ Screen {
 
 .btn-success:hover {
     background: #16a34a;
-}
-
-.btn-success:disabled {
-    background: #18181b;
-    color: #52525b;
 }
 
 .btn-subtle {
@@ -143,7 +133,7 @@ Screen {
     color: #ffffff;
 }
 
-.btn-subtle:disabled {
+#action-row Button:disabled {
     background: #18181b;
     color: #52525b;
 }
@@ -211,17 +201,26 @@ TabPane {
     margin-right: 0;
 }
 
-#plan-tree {
-    height: 1fr;
+#plan-tree,
+#recos-log,
+#bench-table,
+#bench-log,
+#audit-table,
+#audit-log {
     background: #000000;
     border: round #222228;
     border-title-color: #71717a;
     border-title-style: bold;
-    padding: 0 1;
     overflow-x: hidden;
 }
 
-#plan-tree:focus {
+#plan-tree {
+    height: 1fr;
+    padding: 0 1;
+}
+
+#plan-tree:focus,
+#recos-log:focus {
     border: round #38bdf8;
     border-title-color: #38bdf8;
 }
@@ -253,57 +252,27 @@ Tree > .tree--cursor {
 
 #recos-log {
     height: 1fr;
-    background: #000000;
-    border: round #222228;
-    border-title-color: #71717a;
-    border-title-style: bold;
     padding: 1 1;
-    overflow-x: hidden;
-}
-
-#recos-log:focus {
-    border: round #38bdf8;
-    border-title-color: #38bdf8;
 }
 
 #bench-table {
     height: 8;
-    background: #000000;
-    border: round #222228;
-    border-title-color: #71717a;
-    border-title-style: bold;
     margin-bottom: 1;
-    overflow-x: hidden;
 }
 
 #bench-log {
     height: 1fr;
-    background: #000000;
-    border: round #222228;
-    border-title-color: #71717a;
-    border-title-style: bold;
     padding: 0 1;
-    overflow-x: hidden;
 }
 
 #audit-table {
     height: 10;
-    background: #000000;
-    border: round #222228;
-    border-title-color: #71717a;
-    border-title-style: bold;
     margin-bottom: 1;
-    overflow-x: hidden;
 }
 
 #audit-log {
     height: 1fr;
-    background: #000000;
-    border: round #222228;
-    border-title-color: #71717a;
-    border-title-style: bold;
     padding: 0 1;
-    overflow-x: hidden;
 }
 
 DataTable {

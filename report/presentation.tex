@@ -177,19 +177,18 @@
     ]
       \node[box] (in) {\textbf{Requête SQL} \\ \tiny validée mono-stmt};
       \node[box, right=of in] (ast) {\textbf{\texttt{sqlglot} AST} \\ \tiny réécritures + prédicats};
-      \node[hi, right=of ast] (exp) {\textbf{\texttt{EXPLAIN JSON}} \\ \tiny \texttt{READ ONLY} + \texttt{ROLLBACK}};
-      \node[box, right=of exp] (cat) {\textbf{Catalogue PG} \\ \tiny \texttt{pg\_stats} + \texttt{pg\_index}};
+      \node[hi, right=of ast] (adv) {\textbf{Index Advisor} \\ \tiny E-R-S, partiel, \texttt{INCLUDE}, \texttt{GIN}};
+      \node[hi, right=of adv] (hypo) {\textbf{\texttt{HypoPG}} \\ \tiny coût virtuel sans I/O};
 
-      \node[hi, below=of ast] (adv) {\textbf{Index Advisor} \\ \tiny E-R-S, partiel, \texttt{INCLUDE}, \texttt{GIN}};
-      \node[hi, below=of exp] (hypo) {\textbf{\texttt{HypoPG}} \\ \tiny coût virtuel sans I/O};
-      \node[box, below=of cat] (bench) {\textbf{Benchmark MD5} \\ \tiny nettoyage \texttt{finally}};
+      \node[hi, below=of in] (exp) {\textbf{\texttt{EXPLAIN JSON}} \\ \tiny \texttt{READ ONLY} + \texttt{ROLLBACK}};
+      \node[box, below=of ast] (cat) {\textbf{Catalogue PG} \\ \tiny \texttt{pg\_stats} + \texttt{pg\_index}};
+      \node[box, below=of hypo] (bench) {\textbf{Benchmark MD5} \\ \tiny nettoyage \texttt{finally}};
 
       \draw[arr] (in) -- (ast);
-      \draw[arr] (ast) -- (exp);
+      \draw[arr] (in) -- (exp);
       \draw[arr] (exp) -- (cat);
       \draw[arr] (ast) -- (adv);
-      \draw[arr] (exp) -- (adv);
-      \draw[arr] (cat.south) -- (bench.north);
+      \draw[arr] (cat.east) -| (adv.south);
       \draw[arr] (adv) -- (hypo);
       \draw[arr] (hypo) -- (bench);
     \end{tikzpicture}
@@ -249,7 +248,7 @@
       \vspace{0.15cm}
       \begin{block}{Piège réaliste PostgreSQL}
         \footnotesize
-        Les 6 clés étrangères sont laissées \textbf{sans index secondaire} au départ : coût démontré en jointure (\texttt{S05}) et en \texttt{DELETE} parent (\texttt{S11}).
+        6 des 7 clés étrangères sont laissées \textbf{sans index secondaire} au départ : coût démontré en jointure (\texttt{S05}) et en \texttt{DELETE} parent (\texttt{S11}).
       \end{block}
     \end{column}
   \end{columns}
@@ -430,7 +429,7 @@
     \begin{column}{0.49\linewidth}
       \begin{block}{Bilan du projet}
         \begin{itemize}
-          \item Architecture propre, testée (\textbf{52 tests} + \texttt{ruff}) et directement utilisable en CLI et TUI.
+          \item Architecture propre, testée (\textbf{55 tests} + \texttt{ruff}) et directement utilisable en CLI et TUI.
           \item Démarche scientifique complète : diagnostic, réécriture, validation virtuelle, benchmark vérifié par MD5.
           \item Gains réels jusqu'à \textbf{471$\times$} sur \textbf{1\,030\,255} lignes.
         \end{itemize}
