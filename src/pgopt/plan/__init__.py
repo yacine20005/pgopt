@@ -1,1 +1,1 @@
-"""Parseur et regles d'analyse de plans d'execution EXPLAIN."""
+"""Execution plan parser and heuristic analysis rules."""

@@ -1,1 +1,1 @@
-"""Moteur de benchmark Avant/Apres et generation de graphiques."""
+"""Before/After benchmark runner and chart generation."""

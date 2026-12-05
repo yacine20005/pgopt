@@ -10,11 +10,13 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 
 ## 2. Identification des parties concernées
 - **Phase 0 (Infrastructure & squelette)** : préparation du dépôt Git, configuration Docker (`PostgreSQL 16` + `hypopg`), `pyproject.toml`, squelette Python et tests smoke.
+- **Phase 1 (Base automobile BCNF, générateur & scénarios)** : modélisation du schéma normalisé (`schema.sql`), générateur déterministe (`seed.py`), suite de 12 scénarios (`scenarios.py`), commande CLI `pgopt seed`, tests unitaires et d'intégration.
 
 ## 3. Nature de l'utilisation
 - Audit structuré des supports de cours du semestre (`BDD/`) et analyse des exigences du sujet n°9.
 - Proposition et comparaison d'options d'architecture (moteur déterministe `EXPLAIN JSON` + AST `sqlglot` + catalogue PostgreSQL + `HypoPG` ; CLI `Rich` + TUI `Textual` ; schéma automobile BCNF).
-- Génération du squelette initial et écriture des tests de vérification.
+- Génération du squelette initial, du schéma BCNF, du générateur `generate_series` et des tests de vérification.
+- Diagnostic d'un goulot d'étranglement lors du peuplement initial de `sales` (boucle imbriquée évitée via paramètre scalaire permettant un *Hash Join* : chargement `medium` de 1 030 255 lignes ramené à 6,10 s).
 
 ## 4. Principaux prompts et décisions validées
 1. *Exploration & cadrage* : analyse du sujet n°9 dans `Projet.pdf` et des cours du semestre (SQL, Normalisation, Transactions, Distribuées/Embarquées, PL/SQL, JDBC, Floues) pour identifier les ponts théoriques à valoriser.
@@ -24,6 +26,10 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
    - Double validation : `HypoPG` (index hypothétiques en mode `analyze`) + benchmark réel Avant/Après avec vérification d'équivalence sémantique.
    - Jeu de données automobile normalisé en 3NF/BCNF (7 tables, ~1,03M lignes en preset `medium`).
 3. *Exécution Phase 0* : initialisation du dépôt, de Docker Compose et de l'environnement Python 3.11.
+4. *Exécution Phase 1* :
+   - Convention linguistique demandée par l'étudiant : code, commentaires, docstrings, CLI et README en anglais ; livrables académiques (rapport LaTeX, Beamer, documentation d'architecture, journal IA) en français.
+   - Démarrage autonome de Docker Desktop déjà présent sur le poste (`open -g -a Docker`) et choix du port hôte `5433` pour cohabiter sans conflit avec le serveur PostgreSQL 18 natif sur `5432`.
+   - Construction du conteneur PostgreSQL 16.16 (`hypopg 1.4.5`, `pg_trgm 1.6`, `pg_stat_statements 1.10`) et validation du peuplement `medium` (1 030 255 lignes en 6,10 s).
 
 ## 5. Références documentaires
 - Boubaker Daachi, *Projets en bases de données avancées — Sujet n°9*, Université Paris 8, UFR MITSIC, Master 1 Informatique (2026/2027).
@@ -38,7 +44,7 @@ Chaque fichier, commande et résultat est vérifié localement (tests `pytest`, 
 
 ## Journal des installations locales (machine hôte)
 
-> Aucun logiciel système global n'a été installé lors de la Phase 0.  
+> Aucun logiciel système global n'a été installé lors des Phases 0 et 1 : Docker Desktop (`29.9.2`) était déjà présent dans `/Applications/Docker.app` et a été démarré en tâche de fond via `open -g -a Docker`. Seule l'image Docker locale `pgopt-db` (`postgres:16` + `postgresql-16-hypopg`) a été construite dans Docker (port hôte `5433` pour éviter tout conflit avec PostgreSQL 18 natif sur `5432`).  
 > Toutes les dépendances Python sont isolées dans l'environnement virtuel `/Users/yacine/Perso/S7/BDD/Projet/pgopt/.venv` (Python 3.11.18 via `/opt/homebrew/bin/python3.11`).
 
 | Date | Composant / Paquet | Version | Emplacement |

@@ -1,1 +1,1 @@
-"""Inspection du catalogue PostgreSQL, conseil d'index et integration HypoPG."""
+"""PostgreSQL catalog inspection, index advisor, and HypoPG integration."""

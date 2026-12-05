@@ -1,1 +1,1 @@
-"""Interface terminal interactive (TUI) basee sur Textual."""
+"""Interactive terminal UI (TUI) built with Textual."""

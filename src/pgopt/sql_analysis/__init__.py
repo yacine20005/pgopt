@@ -1,1 +1,1 @@
-"""Extraction AST et reecritures SQL deterministes via sqlglot."""
+"""SQL AST extraction and deterministic query rewriting via sqlglot."""

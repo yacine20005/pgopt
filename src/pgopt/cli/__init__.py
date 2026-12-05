@@ -1,1 +1,1 @@
-"""Interface en ligne de commande pour pgopt."""
+"""Command-line interface for pgopt."""

@@ -1,3 +1,3 @@
-"""pgopt - Analyseur et optimiseur deterministe de requetes SQL PostgreSQL."""
+"""pgopt - Deterministic PostgreSQL execution plan analyzer and SQL query optimizer."""
 
 __version__ = "0.1.0"

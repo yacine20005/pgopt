@@ -25,7 +25,7 @@ services:
       - -c
       - random_page_cost=1.1
     ports:
-      - "${PGOPT_PORT:-5432}:5432"
+      - "${PGOPT_PORT:-5433}:5432"
     volumes:
       - pgopt_pgdata:/var/lib/postgresql/data
       - ./docker/postgresql.conf:/etc/postgresql/postgresql.conf:ro

@@ -1,1 +1,1 @@
-"""Schema normalise 3NF/BCNF automobile, generation de donnees et scenarios."""
+"""Normalized 3NF/BCNF automotive schema, data seeder, and benchmark scenarios."""

@@ -1,4 +1,4 @@
-"""Tests de demarrage et d'interface CLI de pgopt."""
+"""Smoke tests for pgopt package and CLI entry point."""
 
 from typer.testing import CliRunner
 
