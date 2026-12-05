@@ -1,0 +1,39 @@
+services:
+  db:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: pgopt-db
+    environment:
+      POSTGRES_DB: pgopt
+      POSTGRES_USER: pgopt
+      POSTGRES_PASSWORD: pgopt
+    command:
+      - postgres
+      - -c
+      - listen_addresses=*
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - work_mem=16MB
+      - -c
+      - effective_cache_size=768MB
+      - -c
+      - random_page_cost=1.1
+    ports:
+      - "${PGOPT_PORT:-5432}:5432"
+    volumes:
+      - pgopt_pgdata:/var/lib/postgresql/data
+      - ./docker/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pgopt -d pgopt"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgopt_pgdata:
