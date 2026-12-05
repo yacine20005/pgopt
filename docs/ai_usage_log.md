@@ -53,6 +53,7 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 8. *Exécution Phase 5 (CLI, TUI & médias de démonstration)* :
    - Implémentation des commandes `analyze`, `benchmark`, `audit-indexes` et `tui`, plus `PgOptApp` (Textual) avec éditeur SQL coloré, arbre de plan, recommandations, onglet Avant/Après et audit d'index.
    - Raffinement de `CARDINALITY_MISESTIMATION` pour ignorer les nœuds plafonnés (`Limit`, `Gather Merge`, `Sort`) après inspection visuelle des captures d'écran.
+   - Refonte visuelle de l'interface TUI (*Obsidian Studio*) suite aux retours de l'étudiant : suppression du header générique, barre supérieure personnalisée (`PG 16 · HypoPG ON · :5433`), thème éditeur SQL dédié, boutons plats compacts, cartes KPI multi-vues, barres Unicode de points chauds, inspecteur dynamique de nœud (`Node Inspector`), comparaison graphique Avant/Après et captures/vidéo actualisées.
    - Validation complète via tests CLI/TUI asynchrones, `ruff check` et génération des captures (`docs/media/`) et vidéo de démonstration.
 
 ## 5. Références documentaires

@@ -48,12 +48,17 @@ def test_tui_analyze_benchmark_and_audit_workflows() -> None:
             await pilot.pause()
             badge = str(tui_app.query_one("#status-badge", Static).content)
             assert "HypoPG" in badge
+            assert "PG " in badge
 
             await pilot.press("ctrl+r")
             await tui_app.workers.wait_for_complete()
             await pilot.pause()
             tree = tui_app.query_one("#plan-tree", Tree)
             assert tree.root.label is not None
+            kpi_exec = str(tui_app.query_one("#kpi-exec", Static).content)
+            assert "ms" in kpi_exec
+            inspector = str(tui_app.query_one("#node-inspector", Static).content)
+            assert "Cost:" in inspector and "Rows:" in inspector
 
             tui_app.query_one("#tabs", TabbedContent).active = "tab-recos"
             await pilot.pause()
@@ -65,6 +70,8 @@ def test_tui_analyze_benchmark_and_audit_workflows() -> None:
             await pilot.pause()
             bench_table = tui_app.query_one("#bench-table", DataTable)
             assert bench_table.row_count == 5
+            bench_speedup = str(tui_app.query_one("#bench-kpi-speedup", Static).content)
+            assert "x" in bench_speedup
 
             await pilot.press("ctrl+a")
             await tui_app.workers.wait_for_complete()

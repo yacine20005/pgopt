@@ -1,19 +1,27 @@
-Screen {
-    background: #0f172a;
-    color: #e2e8f0;
+* {
+    scrollbar-color: #1e293b;
+    scrollbar-color-hover: #38bdf8;
+    scrollbar-background: #0d1320;
+    scrollbar-size-vertical: 1;
+    scrollbar-size-horizontal: 0;
 }
 
-#top-bar {
+Screen {
+    background: #0b0f17;
+    color: #e2e8f0;
+    scrollbar-background: #0b0f17;
+}
+
+#topbar {
     height: 3;
-    padding: 0 1;
-    background: #1e293b;
-    border-bottom: solid #334155;
+    padding: 0 2;
+    background: #111827;
+    border-bottom: solid #1e293b;
     align: left middle;
 }
 
-#scenario-select {
-    width: 58;
-    margin-right: 2;
+#brand {
+    width: auto;
 }
 
 #status-badge {
@@ -24,76 +32,285 @@ Screen {
 
 #workspace {
     height: 1fr;
+    padding: 1 2 0 2;
 }
 
 #left-pane {
-    width: 42%;
-    border-right: solid #334155;
-    padding: 1;
+    width: 39%;
+    padding-right: 1;
 }
 
-#editor-title {
-    text-style: bold;
-    color: #38bdf8;
+#scenario-box {
+    height: auto;
+    background: #111827;
+    border: round #1e293b;
+    border-title-color: #94a3b8;
+    border-title-style: bold;
+    padding: 0 1;
     margin-bottom: 1;
+}
+
+#scenario-box:focus-within {
+    border: round #38bdf8;
+    border-title-color: #38bdf8;
+}
+
+#scenario-select {
+    width: 100%;
+    background: #0d1320;
+    color: #e2e8f0;
+    border: none;
+}
+
+#scenario-select > SelectCurrent {
+    background: #0d1320;
+    color: #f8fafc;
+    border: none;
+}
+
+#scenario-desc {
+    height: auto;
+    color: #94a3b8;
+    padding-top: 1;
 }
 
 #sql-editor {
     height: 1fr;
-    border: solid #334155;
-    background: #0b1120;
+    background: #0d1320;
+    border: round #1e293b;
+    border-title-color: #94a3b8;
+    border-title-style: bold;
+}
+
+#sql-editor:focus {
+    border: round #38bdf8;
+    border-title-color: #38bdf8;
 }
 
 #action-row {
-    height: 3;
+    height: 1;
     margin-top: 1;
     align: left middle;
 }
 
 #action-row Button {
+    height: 1;
+    min-width: 10;
+    padding: 0 2;
     margin-right: 1;
+    border: none;
+}
+
+.btn-primary {
+    background: #0369a1;
+    color: #f0f9ff;
+    text-style: bold;
+}
+
+.btn-primary:hover {
+    background: #0284c7;
+}
+
+.btn-success {
+    background: #047857;
+    color: #ecfdf5;
+    text-style: bold;
+}
+
+.btn-success:hover {
+    background: #059669;
+}
+
+.btn-subtle {
+    background: #1e293b;
+    color: #cbd5e1;
+}
+
+.btn-subtle:hover {
+    background: #334155;
+    color: #f8fafc;
 }
 
 #activity-status {
     height: 2;
     margin-top: 1;
+    padding: 0 1;
     color: #94a3b8;
 }
 
 #right-pane {
-    width: 58%;
-    padding: 0 1;
+    width: 61%;
+    padding-left: 1;
 }
 
-#plan-metrics {
-    height: 3;
-    padding: 0 1;
+TabbedContent {
+    height: 1fr;
+}
+
+Tabs {
+    background: #0b0f17;
+}
+
+Tab {
+    color: #64748b;
+    padding: 0 2;
+}
+
+Tab:hover {
+    color: #cbd5e1;
+}
+
+Tab.-active {
+    color: #38bdf8;
+    text-style: bold;
+}
+
+Underline > .underline--bar {
+    color: #38bdf8;
     background: #1e293b;
-    border: solid #334155;
-    content-align: left middle;
+}
+
+TabPane {
+    padding: 1 0 0 0;
+}
+
+.kpi-row {
+    height: 4;
     margin-bottom: 1;
+}
+
+.kpi-card {
+    width: 1fr;
+    height: 4;
+    background: #111827;
+    border: round #1e293b;
+    padding: 0 1;
+    margin-right: 1;
+    content-align: left middle;
+}
+
+.kpi-last {
+    margin-right: 0;
 }
 
 #plan-tree {
     height: 1fr;
-    background: #0b1120;
-    border: solid #334155;
-    padding: 1;
+    background: #0d1320;
+    border: round #1e293b;
+    border-title-color: #94a3b8;
+    border-title-style: bold;
+    padding: 0 1;
+    overflow-x: hidden;
 }
 
-#recos-log, #bench-log, #audit-log {
+#plan-tree:focus {
+    border: round #38bdf8;
+    border-title-color: #38bdf8;
+}
+
+#node-inspector {
+    height: 7;
+    margin-top: 1;
+    background: #111827;
+    border: round #1e293b;
+    border-title-color: #94a3b8;
+    border-title-style: bold;
+    padding: 0 1;
+    color: #cbd5e1;
+}
+
+#recos-log {
     height: 1fr;
-    background: #0b1120;
-    border: solid #334155;
-    padding: 1;
+    background: #0d1320;
+    border: round #1e293b;
+    border-title-color: #94a3b8;
+    border-title-style: bold;
+    padding: 1 1;
+    overflow-x: hidden;
+}
+
+#recos-log:focus {
+    border: round #38bdf8;
+    border-title-color: #38bdf8;
 }
 
 #bench-table {
-    height: 9;
+    height: 8;
+    background: #0d1320;
+    border: round #1e293b;
+    border-title-color: #94a3b8;
+    border-title-style: bold;
     margin-bottom: 1;
+    overflow-x: hidden;
+}
+
+#bench-log {
+    height: 1fr;
+    background: #0d1320;
+    border: round #1e293b;
+    border-title-color: #94a3b8;
+    border-title-style: bold;
+    padding: 0 1;
+    overflow-x: hidden;
 }
 
 #audit-table {
-    height: 14;
+    height: 10;
+    background: #0d1320;
+    border: round #1e293b;
+    border-title-color: #94a3b8;
+    border-title-style: bold;
     margin-bottom: 1;
+    overflow-x: hidden;
+}
+
+#audit-log {
+    height: 1fr;
+    background: #0d1320;
+    border: round #1e293b;
+    border-title-color: #94a3b8;
+    border-title-style: bold;
+    padding: 0 1;
+    overflow-x: hidden;
+}
+
+DataTable {
+    background: #0d1320;
+    color: #e2e8f0;
+}
+
+DataTable > .datatable--header {
+    background: #111827;
+    color: #38bdf8;
+    text-style: bold;
+}
+
+DataTable > .datatable--even-row {
+    background: #0d1320;
+}
+
+DataTable > .datatable--odd-row {
+    background: #111827;
+}
+
+DataTable > .datatable--cursor {
+    background: #1e3a5f;
+    color: #f8fafc;
+}
+
+Footer {
+    background: #111827;
+    color: #94a3b8;
+    height: 1;
+}
+
+FooterKey > .footer-key--key {
+    background: #1e293b;
+    color: #38bdf8;
+    text-style: bold;
+}
+
+FooterKey > .footer-key--description {
+    background: #111827;
+    color: #94a3b8;
 }
