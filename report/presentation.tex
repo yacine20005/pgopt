@@ -129,7 +129,7 @@
 % ============================================================================
 % SLIDE 3 : CHOIX ARCHITECTURAL DÉTERMINISTE
 % ============================================================================
-\begin{frame}{Notre réponse : \texttt{pgopt}, un moteur 100\,\% déterministe}
+\begin{frame}{Approche retenue : \texttt{pgopt}, un moteur 100\,\% déterministe}
   \framesubtitle{Reproductibilité totale, zéro hallucination, double validation}
   \begin{center}
     \kpi{GAIN MAX MESURÉ}{471$\times$}{tealok}\hfill
@@ -422,7 +422,7 @@
       \begin{block}{Limites et évolutions futures}
         \begin{itemize}
           \item Optimisation \textbf{mono-requête} : arbitrage écritures/WAL à pondérer via \texttt{pg\_stat\_statements}.
-          \item \texttt{HypoPG} ne simule pas \texttt{GIN} et nos benchmarks mesurent un cache à chaud.
+          \item \texttt{HypoPG} ne simule pas \texttt{GIN} et mes benchmarks mesurent un cache à chaud.
           \item \textbf{Perspectives} : porte de régression CI/CD (\texttt{pgopt check}) et recommandations de partitionnement déclaratif.
         \end{itemize}
       \end{block}

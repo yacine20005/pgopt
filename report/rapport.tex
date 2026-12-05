@@ -112,7 +112,7 @@
   \noindent\fcolorbox{rulegray}{codebg}{%
     \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
       \vspace{6pt}
-      \small\textbf{Résumé.} Lorsque le volume d'une base relationnelle dépasse le million d'enregistrements, des requêtes SQL fonctionnellement valides subissent des dégradations brutales de latence dues aux parcours séquentiels complets, aux prédicats non-SARGables, aux tris externes sur disque ou aux statistiques obsolètes. Ce rapport présente \textbf{\texttt{pgopt}}, un assistant d'analyse et d'optimisation SQL \textbf{100\,\% déterministe} pour PostgreSQL 16. L'outil combine l'introspection sécurisée des plans \texttt{EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)}, l'analyse et la réécriture d'arbres syntaxiques via \texttt{sqlglot}, la consultation directe du catalogue système (\texttt{pg\_stats}, \texttt{pg\_index}, \texttt{pg\_constraint}), la validation instantanée par index hypothétiques (\texttt{HypoPG}) et un banc de test Avant/Après vérifiant systématiquement l'équivalence sémantique par empreinte MD5. Évalué sur un schéma automobile BCNF de \textbf{1\,030\,255 lignes} réparties sur 12 scénarios, \texttt{pgopt} obtient des accélérations mesurées jusqu'à \textbf{471$\times$} avec 12/12 vérifications d'équivalence exactes.
+      \small\textbf{Résumé.} Lorsque le volume d'une base relationnelle dépasse le million d'enregistrements, des requêtes SQL fonctionnellement valides subissent des dégradations brutales de latence dues aux parcours séquentiels complets, aux prédicats non-SARGables, aux tris externes sur disque ou aux statistiques obsolètes. Je présente dans ce rapport \textbf{\texttt{pgopt}}, un assistant d'analyse et d'optimisation SQL \textbf{100\,\% déterministe} pour PostgreSQL 16. L'outil combine l'introspection sécurisée des plans \texttt{EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)}, l'analyse et la réécriture d'arbres syntaxiques via \texttt{sqlglot}, la consultation directe du catalogue système (\texttt{pg\_stats}, \texttt{pg\_index}, \texttt{pg\_constraint}), la validation instantanée par index hypothétiques (\texttt{HypoPG}) et un banc de test Avant/Après vérifiant systématiquement l'équivalence sémantique par empreinte MD5. Évalué sur un schéma automobile BCNF de \textbf{1\,030\,255 lignes} réparties sur 12 scénarios, \texttt{pgopt} obtient des accélérations mesurées jusqu'à \textbf{471$\times$} avec 12/12 vérifications d'équivalence exactes.
       \vspace{6pt}
     \end{minipage}%
   }
@@ -137,7 +137,7 @@ En pratique, une requête qui répond en quelques millisecondes sur un jeu de te
   \item \textbf{Statistiques obsolètes et dette d'indexation} : écarts importants entre cardinalités estimées et réelles (\emph{Q-Error}) conduisant au choix de plans sous-optimaux, et accumulation d'index redondants ou inutilisés qui ralentissent les écritures.
 \end{enumerate}
 
-\textbf{Problématique du projet n°9.} \emph{Comment concevoir un assistant capable d'inspecter automatiquement un plan d'exécution PostgreSQL réel, d'en expliquer les goulots d'étranglement à partir des statistiques du catalogue, de proposer des réécritures sémantiquement équivalentes et des index adaptés validés avant toute mise en production, tout en mesurant objectivement les gains Avant/Après ?}
+\textbf{Problématique du projet n°9.} \emph{Comment concevoir un assistant capable d'inspecter automatiquement un plan d'exécution PostgreSQL réel, d'en expliquer les goulots d'étranglement à partir des statistiques du catalogue, de proposer des réécritures sémantiquement équivalentes et des index adaptés validés avant toute mise en production, tout en mesurant objectivement les gains Avant/Après ?} Pour y répondre, j'ai conçu \texttt{pgopt} autour d'une approche strictement déterministe et traçable.
 
 \subsection{Étude bibliographique et positionnement}
 L'écosystème PostgreSQL propose plusieurs briques spécialisées, mais rarement réunies dans un pipeline unifié, reproductible et transparent :
@@ -187,7 +187,7 @@ L'écosystème PostgreSQL propose plusieurs briques spécialisées, mais raremen
 % ============================================================================
 \section{Conception de l'architecture du système}
 
-L'architecture de \texttt{pgopt} adopte une séparation stricte entre la couche d'accès PostgreSQL, le moteur d'analyse et de recommandation, le moteur de benchmark et les interfaces utilisateur.
+Pour répondre à ces exigences sans compromettre l'intégrité des données, j'ai structuré l'architecture de \texttt{pgopt} autour d'une séparation stricte entre la couche d'accès PostgreSQL, le moteur d'analyse et de recommandation, le moteur de benchmark et les interfaces utilisateur.
 
 \begin{figure}[H]
   \centering
@@ -258,7 +258,7 @@ Une relation est en forme normale de Boyce-Codd (BCNF) si, pour toute dépendanc
   \item \textbf{3NF et BCNF} : les dépendances transitives sont éliminées par décomposition : les attributs constructeur (\texttt{name}, \texttt{country}) résident dans \texttt{manufacturers} (et non dans \texttt{models} ni \texttt{vehicles}) ; les attributs modèle (\texttt{segment}, \texttt{fuel\_type}) résident dans \texttt{models} ; les données concession (\texttt{name}, \texttt{city}, \texttt{region}) résident dans \texttt{dealerships}. Dans chaque relation, tout déterminant non trivial (\texttt{id}, \texttt{vin}, \texttt{email}, \texttt{manufacturers.name}, \texttt{(manufacturer\_id, name)}) est une super-clé.
 \end{enumerate}
 
-\textbf{Absence délibérée d'index secondaires initiaux.} PostgreSQL crée un index B-tree sur les clés primaires et les contraintes \texttt{UNIQUE}, mais \emph{pas} automatiquement sur les clés étrangères. Les 6 clés étrangères du schéma restent volontairement non indexées à l'initialisation afin de démontrer leur coût en jointure (\texttt{S05}) et en suppression parente (\texttt{S11}, \texttt{UNINDEXED\_FOREIGN\_KEY}).
+\textbf{Absence délibérée d'index secondaires initiaux.} PostgreSQL crée un index B-tree sur les clés primaires et les contraintes \texttt{UNIQUE}, mais \emph{pas} automatiquement sur les clés étrangères. J'ai volontairement laissé les 6 clés étrangères du schéma sans index secondaire à l'initialisation afin de démontrer leur coût en jointure (\texttt{S05}) et en suppression parente (\texttt{S11}, \texttt{UNINDEXED\_FOREIGN\_KEY}).
 
 % ============================================================================
 % 5. IMPLÉMENTATION DU MOTEUR ET DES INTERFACES
@@ -321,7 +321,7 @@ Les candidats B-tree sont ensuite injectés via \texttt{hypopg\_create\_index()}
 \section[Protocole expérimental et évaluation]{Protocole expérimental et évaluation sur 1\,030\,255 lignes}
 
 \subsection{Environnement et protocole de mesure}
-L'ensemble des mesures a été réalisé localement sur un conteneur Docker (\texttt{colima} / Docker Engine 29.5.2) hébergeant \textbf{PostgreSQL 16.16} équipé des extensions \texttt{hypopg 1.4.5}, \texttt{pg\_trgm 1.6} et \texttt{pg\_stat\_statements 1.10}, avec le jeu de données \texttt{medium} (\textbf{1\,030\,255} lignes, \texttt{VACUUM ANALYZE} effectué).
+J'ai conduit l'ensemble des mesures localement sur un conteneur Docker (\texttt{colima} / Docker Engine 29.5.2) hébergeant \textbf{PostgreSQL 16.16} équipé des extensions \texttt{hypopg 1.4.5}, \texttt{pg\_trgm 1.6} et \texttt{pg\_stat\_statements 1.10}, avec le jeu de données \texttt{medium} (\textbf{1\,030\,255} lignes, \texttt{VACUUM ANALYZE} effectué).
 
 Pour chacun des 12 scénarios (\texttt{S01}–\texttt{S12}) :
 \begin{itemize}[leftmargin=1.5em]
@@ -386,8 +386,8 @@ Une évaluation honnête ne doit pas se limiter aux facteurs spectaculaires (\te
 
 \begin{itemize}[leftmargin=1.5em]
   \item \textbf{Cas \texttt{S05} — Gain de latence vs hausse des accès buffers} : la latence passe de $23{,}00\,\text{ms}$ à $18{,}12\,\text{ms}$ ($1{,}27\times$), mais les \emph{shared buffers} montent de $11\,783$ à $62\,652$. Explication physique : l'ajout de l'index composite sur la clé de jointure \texttt{maintenance\_records(vehicle\_id, service\_date)} conduit le planificateur à basculer d'un \emph{Hash Join} vers une boucle imbriquée (\emph{Nested Loop}) itérant sur les véhicules électriques. Chaque sonde répétée dans l'arbre B-tree recompte une lecture de page cache (\emph{buffer hit}). Cela illustre l'arbitrage classique coût CPU / traversées répétées d'index lorsque la sélectivité externe n'est pas suffisamment restrictive.
-  \item \textbf{Cas \texttt{S11} — Rôle de \texttt{ANALYZE} et impact des FK non indexées} : après insertion en masse sans \texttt{ANALYZE}, le planificateur sous-estime fortement la cardinalité (\emph{Q-Error} $\ge 10$). \texttt{ANALYZE maintenance\_records} corrige immédiatement la précision du modèle de coût (le coût estimé est réévalué à la hausse de $+23{,}1\,\%$ pour refléter la réalité), sans modifier le temps d'exécution car aucun index n'est créé en mode purement statistique. De plus, lors de la mise au point des tests, supprimer 25\,000 lignes sur la table parente \texttt{vehicles} provoquait un blocage supérieur à 80\,s à cause de 25\,000 parcours séquentiels sur les FK non indexées de \texttt{sales} et \texttt{maintenance\_records} — démonstration directe de la criticité de la règle \texttt{UNINDEXED\_FOREIGN\_KEY}.
-  \item \textbf{Cas \texttt{S12} — Protéger l'index actif lors de l'audit de nettoyage} : les statistiques d'usage \texttt{pg\_stat\_user\_indexes} sont asynchrones sous PostgreSQL. Sans appel explicite à \texttt{pg\_stat\_force\_next\_flush()} ni exclusion de l'index actif observé dans le plan, un nettoyage naïf peut supprimer un index nouvellement utilisé. Une fois ces deux gardes implémentées, \texttt{pgopt} supprime l'index préfixe redondant et l'index inutilisé tout en préservant l'accès rapide ($0{,}13\,\text{ms}$).
+  \item \textbf{Cas \texttt{S11} — Rôle de \texttt{ANALYZE} et impact des FK non indexées} : après insertion en masse sans \texttt{ANALYZE}, le planificateur sous-estime fortement la cardinalité (\emph{Q-Error} $\ge 10$). \texttt{ANALYZE maintenance\_records} corrige immédiatement la précision du modèle de coût (le coût estimé est réévalué à la hausse de $+23{,}1\,\%$ pour refléter la réalité), sans modifier le temps d'exécution car aucun index n'est créé en mode purement statistique. De plus, lors de la mise au point des tests, j'ai constaté que supprimer 25\,000 lignes sur la table parente \texttt{vehicles} provoquait un blocage supérieur à 80\,s à cause de 25\,000 parcours séquentiels sur les FK non indexées de \texttt{sales} et \texttt{maintenance\_records} — démonstration directe de la criticité de la règle \texttt{UNINDEXED\_FOREIGN\_KEY}.
+  \item \textbf{Cas \texttt{S12} — Protéger l'index actif lors de l'audit de nettoyage} : les statistiques d'usage \texttt{pg\_stat\_user\_indexes} étant asynchrones sous PostgreSQL, j'ai dû ajouter un appel explicite à \texttt{pg\_stat\_force\_next\_flush()} et exclure les index actifs du plan avant nettoyage pour éviter qu'un audit naïf ne supprime un index nouvellement utilisé. Une fois ces deux gardes en place, \texttt{pgopt} supprime l'index préfixe redondant et l'index inutilisé tout en préservant l'accès rapide ($0{,}13\,\text{ms}$).
 \end{itemize}
 
 \subsection{Limites actuelles et perspectives}
@@ -402,7 +402,7 @@ Une évaluation honnête ne doit pas se limiter aux facteurs spectaculaires (\te
 % ============================================================================
 \section{Conclusion}
 
-Ce projet a permis de concevoir, implémenter et valider de bout en bout \textbf{\texttt{pgopt}}, un assistant d'optimisation SQL déterministe pour PostgreSQL 16. En articulant l'analyse des plans d'exécution réels, les réécritures syntaxiques sans perte de sémantique, l'introspection du catalogue système et la validation par \texttt{HypoPG} puis par benchmark MD5, l'outil concrétise directement les concepts fondamentaux du cursus : modélisation BCNF, sûreté transactionnelle, contrôle des verrous DDL et optimisation physique. Les expérimentations sur plus d'un million d'enregistrements confirment l'efficacité de l'approche (jusqu'à \textbf{471$\times$} d'accélération et \textbf{12/12} résultats strictement équivalents), tout en mettant en évidence la valeur indispensable d'une analyse critique des métriques I/O et statistiques.
+Ce projet m'a permis de concevoir, implémenter et valider de bout en bout \textbf{\texttt{pgopt}}, un assistant d'optimisation SQL déterministe pour PostgreSQL 16. En articulant l'analyse des plans d'exécution réels, les réécritures syntaxiques sans perte de sémantique, l'introspection du catalogue système et la validation par \texttt{HypoPG} puis par benchmark MD5, j'ai pu mettre directement en pratique les concepts fondamentaux du cursus : modélisation BCNF, sûreté transactionnelle, contrôle des verrous DDL et optimisation physique. Les expérimentations que j'ai menées sur plus d'un million d'enregistrements confirment l'efficacité de l'approche (jusqu'à \textbf{471$\times$} d'accélération et \textbf{12/12} résultats strictement équivalents), tout en mettant en évidence l'intérêt d'une lecture critique des métriques I/O et statistiques.
 
 \begin{thebibliography}{9}
   \bibitem{sujet}
@@ -433,12 +433,12 @@ Ce projet a permis de concevoir, implémenter et valider de bout en bout \textbf
 \small
 \setlist{itemsep=2pt,topsep=3pt,parsep=1pt}
 
-Conformément aux consignes obligatoires du sujet (\emph{Projets en bases de données avancées}, page 1), cette annexe déclare de manière transparente l'utilisation d'un outil d'assistance par IA durant le projet.
+Conformément aux consignes obligatoires du sujet (\emph{Projets en bases de données avancées}, page 1), je déclare dans cette annexe, de manière transparente, l'utilisation d'un outil d'assistance par IA durant ce projet.
 
 \subsection{Déclaration de l'outil utilisé}
 \begin{itemize}[leftmargin=1.5em]
   \item \textbf{Assistant} : Antigravity (modèle Gemini, assistant agentique de développement).
-  \item \textbf{Mode de collaboration} : co-conception guidée par l'étudiant (interview structurée d'architecture en amont, validation phase par phase et revues critiques systématiques).
+  \item \textbf{Mode de collaboration} : co-conception guidée par mes choix (interview structurée d'architecture en amont, validation phase par phase et revues critiques systématiques).
 \end{itemize}
 
 \subsection{Identification des parties concernées}
@@ -450,17 +450,17 @@ Conformément aux consignes obligatoires du sujet (\emph{Projets en bases de don
 \end{itemize}
 
 \subsection{Nature de l'utilisation}
-L'assistant a été utilisé pour : l'analyse croisée des supports de cours et du sujet, la comparaison d'options d'architecture, la génération incrémentale du code Python/SQL et de sa suite de tests, le diagnostic d'anomalies observées en exécution réelle (optimisation du chargement \texttt{sales} en \emph{Hash Join}, correction de l'ordre clé de jointure avant plage dans \texttt{S05}, protection de l'index actif dans \texttt{S12}, filtrage des nœuds \texttt{Limit}/\texttt{Sort}/\texttt{Gather} dans le calcul de \emph{Q-Error}), ainsi que deux passes de revue qualité et simplification du code (\texttt{/ponytail-review}).
+J'ai utilisé cet assistant pour l'analyse croisée des supports de cours et du sujet, la comparaison d'options d'architecture, la génération incrémentale du code Python/SQL et de sa suite de tests, le diagnostic d'anomalies observées en exécution réelle (optimisation du chargement \texttt{sales} en \emph{Hash Join}, correction de l'ordre clé de jointure avant plage dans \texttt{S05}, protection de l'index actif dans \texttt{S12}, filtrage des nœuds \texttt{Limit}/\texttt{Sort}/\texttt{Gather} dans le calcul de \emph{Q-Error}), ainsi que deux passes de revue qualité et simplification du code (\texttt{/ponytail-review}).
 
-\subsection{Principaux prompts et décisions validées par l'étudiant}
+\subsection{Principaux prompts et décisions que j'ai validés}
 \begin{enumerate}[leftmargin=1.5em]
-  \item \emph{« Analyse le sujet n°9 et les supports de cours BDD afin d'identifier les choix techniques et ponts théoriques pertinents. »} $\rightarrow$ Décision d'un moteur 100\,\% déterministe sans appel LLM, avec schéma automobile BCNF et double validation (\texttt{HypoPG} + benchmark MD5).
+  \item \emph{« Analyse le sujet n°9 et les supports de cours BDD afin d'identifier les choix techniques et ponts théoriques pertinents. »} $\rightarrow$ J'ai retenu un moteur 100\,\% déterministe sans appel LLM, avec schéma automobile BCNF et double validation (\texttt{HypoPG} + benchmark MD5).
   \item \emph{« Utilisons Pydantic pour simplifier et dégraisser le parseur JSON. »} $\rightarrow$ Refactoring de \texttt{PlanNode} réduisant le parseur à 60 lignes.
   \item \emph{« Lance des \texttt{/ponytail-review} pour gagner en simplicité et corriger les défauts avant de poursuivre. »} $\rightarrow$ Suppression de code mort, correction du calcul de rang P95, échappement Rich/PostgreSQL et garde de concurrence dans le TUI.
   \item \emph{« Améliore l'interface TUI avec un dark mode pitch-black adapté à un écran OLED, avec captures vidéo et PNG pour vérification à distance. »} $\rightarrow$ Refonte \texttt{Textual} thème \texttt{oled-black}, contrôle visuel de chaque capture et validation de 52 tests automatisés.
 \end{enumerate}
 
 \subsection{Vérification et responsabilité}
-Chaque module, requête SQL, calcul statistique, capture d'interface et résultat chiffré figurant dans ce rapport a été exécuté et vérifié localement sur la base PostgreSQL 16 de test (lint \texttt{ruff} sans erreur, 52 tests unitaires et d'intégration réussis, benchmark \texttt{medium} vérifié avec 12/12 équivalences MD5 exactes). L'étudiant assume l'entière responsabilité du contenu produit et est en mesure d'en expliquer chaque mécanisme lors de la démonstration et de la soutenance orale.
+J'ai exécuté et vérifié localement chaque module, requête SQL, calcul statistique, capture d'interface et résultat chiffré figurant dans ce rapport sur la base PostgreSQL 16 de test (lint \texttt{ruff} sans erreur, 52 tests unitaires et d'intégration réussis, benchmark \texttt{medium} vérifié avec 12/12 équivalences MD5 exactes). J'assume l'entière responsabilité du contenu produit et je suis en mesure d'en expliquer chaque mécanisme lors de la démonstration et de la soutenance orale.
 
 \end{document}
