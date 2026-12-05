@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 from pgopt.catalog.index_advisor import recommend_indexes
-from pgopt.models import ColumnStats, ExecutionPlan, IndexInfo, PlanNode, TableInfo
+from pgopt.models import ColumnStats, IndexInfo, TableInfo
 from pgopt.sql_analysis.extractor import extract_query_structure
-
-
-def _dummy_plan() -> ExecutionPlan:
-    return ExecutionPlan(root=PlanNode(node_type="Seq Scan", relation_name="vehicles"))
 
 
 def test_index_advisor_orders_eq_by_cardinality_and_builds_partial_and_covering() -> None:
@@ -48,15 +44,47 @@ def test_index_advisor_orders_eq_by_cardinality_and_builds_partial_and_covering(
         "SELECT id, vin FROM vehicles "
         "WHERE status = 'maintenance' AND dealership_id = 12 AND price_eur > 10000;"
     )
-    recs = recommend_indexes(extract_query_structure(sql, tables), _dummy_plan(), tables)
+    recs = recommend_indexes(extract_query_structure(sql, tables), tables)
 
-    # Higher cardinality eq column (dealership_id) precedes status, followed by range (price_eur)
     assert any(r.columns == ("dealership_id", "status", "price_eur") for r in recs)
-    # Rare MCV status='maintenance' (2%) produces a partial index candidate
     assert any(r.where_clause == "status = 'maintenance'" for r in recs)
-    # Non-SELECT * projection produces a covering INCLUDE candidate
     assert any(set(r.include_columns) == {"id", "vin"} for r in recs)
     assert all("CONCURRENTLY" in r.concurrent_ddl for r in recs)
+
+
+def test_index_advisor_different_partial_predicate_is_not_blocked() -> None:
+    tables = {
+        "vehicles": TableInfo(
+            schema="public",
+            name="vehicles",
+            estimated_rows=200_000,
+            pages=2_500,
+            relation_size_bytes=20_000_000,
+            index_size_bytes=0,
+            total_size_bytes=20_000_000,
+            indexes=(
+                IndexInfo(
+                    name="idx_veh_reserved_part",
+                    table_name="vehicles",
+                    access_method="btree",
+                    key_columns=("dealership_id",),
+                    predicate="((status)::text = 'reserved'::text)",
+                ),
+            ),
+            column_stats={
+                "status": ColumnStats(
+                    name="status",
+                    n_distinct=4.0,
+                    most_common_vals=("sold", "available", "reserved", "maintenance"),
+                    most_common_freqs=(0.75, 0.18, 0.05, 0.02),
+                ),
+                "dealership_id": ColumnStats(name="dealership_id", n_distinct=80.0),
+            },
+        )
+    }
+    sql = "SELECT id FROM vehicles WHERE status = 'maintenance' AND dealership_id = 12;"
+    recs = recommend_indexes(extract_query_structure(sql, tables), tables)
+    assert any(r.where_clause == "status = 'maintenance'" for r in recs)
 
 
 def test_index_advisor_skips_existing_indexes_and_tiny_tables() -> None:
@@ -89,7 +117,7 @@ def test_index_advisor_skips_existing_indexes_and_tiny_tables() -> None:
         ),
     }
     sql = "SELECT * FROM vehicles v JOIN models mo ON v.model_id = mo.id WHERE v.mileage_km < 3000;"
-    recs = recommend_indexes(extract_query_structure(sql, tables), _dummy_plan(), tables)
+    recs = recommend_indexes(extract_query_structure(sql, tables), tables)
     assert not any(r.table == "models" for r in recs)
     assert not any(r.columns == ("mileage_km",) for r in recs)
     assert any(r.table == "vehicles" and "model_id" in r.columns for r in recs)
@@ -108,7 +136,7 @@ def test_index_advisor_proposes_gin_trgm_for_leading_ilike() -> None:
         )
     }
     sql = "SELECT id, notes FROM maintenance_records WHERE notes ILIKE '%brake%';"
-    recs = recommend_indexes(extract_query_structure(sql, tables), _dummy_plan(), tables)
+    recs = recommend_indexes(extract_query_structure(sql, tables), tables)
     assert len(recs) == 1
     assert recs[0].access_method == "gin"
     assert "gin_trgm_ops" in recs[0].ddl

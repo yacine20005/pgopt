@@ -45,7 +45,12 @@ def _decimal_literal(value: Decimal) -> exp.Expression:
     return exp.Literal.number(text)
 
 
-def _split_and(node: exp.Expression) -> list[exp.Expression]:
+def _split_and(node: exp.Expression | None) -> list[exp.Expression]:
+    """Flatten top-level AND / Paren expressions into individual conjuncts."""
+    if node is None:
+        return []
+    if isinstance(node, exp.Paren):
+        return _split_and(node.this)
     if isinstance(node, exp.And):
         return _split_and(node.left) + _split_and(node.right)
     return [node]
@@ -211,6 +216,23 @@ def _rewrite_subquery_in(tree: exp.Expression, *, negated: bool) -> bool:
             continue
 
         outer_expr = in_node.this
+        if isinstance(outer_expr, exp.Column) and not outer_expr.table:
+            outer_select = node.find_ancestor(exp.Select)
+            from_node = outer_select.args.get("from_") if outer_select else None
+            joins = outer_select.args.get("joins") if outer_select else None
+            if (
+                isinstance(from_node, exp.From)
+                and isinstance(from_node.this, exp.Table)
+                and not joins
+            ):
+                outer_expr = exp.Column(
+                    this=outer_expr.this.copy(),
+                    table=exp.to_identifier(from_node.this.alias_or_name),
+                )
+            else:
+                # Skip unqualified outer column in multi-table queries to avoid misbinding.
+                continue
+
         inner_expr = sub_select.expressions[0]
         if isinstance(inner_expr, exp.Alias):
             inner_expr = inner_expr.this
@@ -381,9 +403,3 @@ def apply_rewrites(sql: str) -> tuple[str, list[RewriteRecommendation]]:
                 break
 
     return final_sql, recommendations
-
-
-def suggest_rewrites(sql: str) -> list[RewriteRecommendation]:
-    """Return all deterministic rewrite recommendations for the given SQL query."""
-    _, rewrites = apply_rewrites(sql)
-    return rewrites

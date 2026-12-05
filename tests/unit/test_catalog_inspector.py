@@ -1,26 +1,9 @@
-"""Unit tests for PostgreSQL catalog array parsing and index auditing."""
+"""Unit tests for PostgreSQL catalog index auditing."""
 
 from __future__ import annotations
 
-from pgopt.catalog.inspector import _parse_pg_array_text, audit_table_indexes
+from pgopt.catalog.inspector import audit_table_indexes
 from pgopt.models import ForeignKeyInfo, IndexInfo, TableInfo
-
-
-def test_parse_pg_array_text_variants() -> None:
-    assert _parse_pg_array_text(None) == ()
-    assert _parse_pg_array_text("{}") == ()
-    assert _parse_pg_array_text("{sold,available,reserved,maintenance}") == (
-        "sold",
-        "available",
-        "reserved",
-        "maintenance",
-    )
-    assert _parse_pg_array_text('{"hello, world","quoted ""val""",NULL,plain}') == (
-        "hello, world",
-        'quoted "val"',
-        "",
-        "plain",
-    )
 
 
 def test_audit_table_indexes_detects_redundant_unused_and_missing_fk() -> None:

@@ -9,6 +9,7 @@ import sqlglot
 from sqlglot import exp
 
 from pgopt.models import TableInfo
+from pgopt.sql_analysis.rewriter import _split_and
 
 PredicateOp = Literal["eq", "range", "in", "like_leading", "like_prefix", "func", "is_null"]
 
@@ -53,10 +54,7 @@ class QueryStructure:
     predicates: tuple[PredicateInfo, ...]
     join_keys: tuple[JoinKeyInfo, ...]
     order_by: tuple[OrderItem, ...]
-    group_by: tuple[tuple[str | None, str], ...]
     has_limit: bool
-    offset_value: int | None
-    has_union_distinct: bool
 
 
 def _collect_alias_map(tree: exp.Expression) -> dict[str, str]:
@@ -109,17 +107,6 @@ def _literal_as_str(node: exp.Expression | None) -> str | None:
     return None
 
 
-def _extract_conjuncts(node: exp.Expression | None) -> list[exp.Expression]:
-    """Flatten top-level AND / Paren expressions into individual conjuncts."""
-    if node is None:
-        return []
-    if isinstance(node, exp.Paren):
-        return _extract_conjuncts(node.this)
-    if isinstance(node, exp.And):
-        return _extract_conjuncts(node.left) + _extract_conjuncts(node.right)
-    return [node]
-
-
 def _extract_wrapped_columns(node: exp.Expression) -> list[exp.Column]:
     return [c for c in node.find_all(exp.Column) if c.name]
 
@@ -133,13 +120,13 @@ def _classify_predicate(
 ) -> None:
     """Classify a single boolean predicate node into PredicateInfo or JoinKeyInfo."""
     if isinstance(node, exp.Paren):
-        for inner in _extract_conjuncts(node.this):
+        for inner in _split_and(node.this):
             _classify_predicate(inner, alias_map, tables_meta, predicates, join_keys)
         return
 
     if isinstance(node, exp.Or):
         for branch in (node.left, node.right):
-            for inner in _extract_conjuncts(branch):
+            for inner in _split_and(branch):
                 _classify_predicate(inner, alias_map, tables_meta, predicates, join_keys)
         return
 
@@ -226,10 +213,7 @@ def extract_query_structure(
     predicates: list[PredicateInfo] = []
     join_keys: list[JoinKeyInfo] = []
     order_items: list[OrderItem] = []
-    group_items: list[tuple[str | None, str]] = []
     has_limit = False
-    offset_value: int | None = None
-    has_union_distinct = False
 
     if isinstance(tree, exp.Select):
         for expr in tree.expressions:
@@ -244,12 +228,6 @@ def extract_query_structure(
                             cols.append(col_name)
 
         has_limit = tree.args.get("limit") is not None
-        offset_node = tree.args.get("offset")
-        if isinstance(offset_node, exp.Offset) and isinstance(offset_node.expression, exp.Literal):
-            try:
-                offset_value = int(offset_node.expression.this)
-            except ValueError:
-                offset_value = None
 
         order_node = tree.args.get("order")
         if isinstance(order_node, exp.Order):
@@ -260,24 +238,14 @@ def extract_query_structure(
                         OrderItem(tbl, col_name, bool(ordered.args.get("desc", False)))
                     )
 
-        group_node = tree.args.get("group")
-        if isinstance(group_node, exp.Group):
-            for g_expr in group_node.expressions:
-                if isinstance(g_expr, exp.Column):
-                    group_items.append(_resolve_column(g_expr, alias_map, tables_meta))
-
     for where_node in tree.find_all(exp.Where):
-        for conj in _extract_conjuncts(where_node.this):
+        for conj in _split_and(where_node.this):
             _classify_predicate(conj, alias_map, tables_meta, predicates, join_keys)
 
     for join_node in tree.find_all(exp.Join):
         on_expr = join_node.args.get("on")
-        for conj in _extract_conjuncts(on_expr):
+        for conj in _split_and(on_expr):
             _classify_predicate(conj, alias_map, tables_meta, predicates, join_keys)
-
-    for union_node in tree.find_all(exp.Union):
-        if union_node.args.get("distinct", True):
-            has_union_distinct = True
 
     return QueryStructure(
         tables=alias_map,
@@ -286,8 +254,5 @@ def extract_query_structure(
         predicates=tuple(predicates),
         join_keys=tuple(join_keys),
         order_by=tuple(order_items),
-        group_by=tuple(group_items),
         has_limit=has_limit,
-        offset_value=offset_value,
-        has_union_distinct=has_union_distinct,
     )

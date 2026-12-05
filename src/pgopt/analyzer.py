@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import psycopg
+import sqlglot
+from sqlglot import exp
 
 from pgopt.catalog.hypopg import validate_candidates_with_hypopg
 from pgopt.catalog.index_advisor import recommend_indexes
@@ -38,8 +40,7 @@ def analyze_query(
 ) -> AnalysisReport:
     """Analyze a PostgreSQL SQL query and produce findings, rewrites, and index advice."""
     rewritten_sql, rewrites = apply_rewrites(sql)
-    normalized_orig = sql.strip().rstrip(";").strip()
-    optimized_sql = rewritten_sql if rewritten_sql != normalized_orig else None
+    optimized_sql = rewritten_sql if any(r.auto_apply for r in rewrites) else None
 
     own_conn = conn is None
     active_conn = connect(dsn) if own_conn else conn
@@ -49,21 +50,23 @@ def analyze_query(
         raw_plan = explain_query(active_conn, sql, analyze=analyze_runtime)
         plan = parse_explain_json(raw_plan)
 
-        initial_struct = extract_query_structure(sql)
-        referenced_tables = set(initial_struct.tables.values()) | {
+        ast_tables = {
+            t.name for t in sqlglot.parse_one(sql, read="postgres").find_all(exp.Table) if t.name
+        }
+        referenced_tables = ast_tables | {
             node.relation_name for node in plan.root.walk() if node.relation_name
         }
-        tables = inspect_tables(active_conn, table_names=referenced_tables) if referenced_tables else {}
+        tables = (
+            inspect_tables(active_conn, table_names=referenced_tables) if referenced_tables else {}
+        )
 
-        # Re-extract with catalog metadata to disambiguate any unqualified columns.
-        resolved_orig = extract_query_structure(sql, tables_meta=tables)
         findings = analyze_plan(plan, tables=tables)
-
-        candidates = recommend_indexes(resolved_orig, plan, tables)
+        candidates = recommend_indexes(extract_query_structure(sql, tables_meta=tables), tables)
         if optimized_sql is not None:
-            resolved_opt = extract_query_structure(optimized_sql, tables_meta=tables)
             candidates = _merge_candidates(
-                recommend_indexes(resolved_opt, plan, tables),
+                recommend_indexes(
+                    extract_query_structure(optimized_sql, tables_meta=tables), tables
+                ),
                 candidates,
             )
 

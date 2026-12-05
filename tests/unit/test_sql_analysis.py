@@ -1,11 +1,13 @@
-"""Unit tests for SQL AST extraction and deterministic query rewriting."""
+"""Unit tests for SQL AST extraction, rewriting, and statement validation."""
 
 from __future__ import annotations
 
+import pytest
 import sqlglot
 
+from pgopt.db import _validate_single_statement
 from pgopt.sql_analysis.extractor import extract_query_structure
-from pgopt.sql_analysis.rewriter import apply_rewrites, suggest_rewrites
+from pgopt.sql_analysis.rewriter import apply_rewrites
 
 
 def test_extractor_resolves_aliases_predicates_joins_and_order() -> None:
@@ -74,16 +76,19 @@ def test_rewrite_having_pushdown() -> None:
     sqlglot.parse_one(rewritten, read="postgres")
 
 
-def test_rewrite_not_in_and_in_subqueries() -> None:
-    not_in_sql = (
-        "SELECT v.id FROM vehicles v "
-        "WHERE v.status = 'available' AND v.id NOT IN (SELECT s.vehicle_id FROM sales s);"
-    )
-    rewritten, recs = apply_rewrites(not_in_sql)
+def test_rewrite_not_in_qualifies_single_outer_table_and_skips_ambiguous() -> None:
+    unqualified_sql = "SELECT id FROM vehicles WHERE id NOT IN (SELECT vehicle_id FROM sales);"
+    rewritten, recs = apply_rewrites(unqualified_sql)
     assert [r.rule_id for r in recs] == ["NOT_IN_TO_NOT_EXISTS"]
-    assert "NOT EXISTS" in rewritten
-    assert "s.vehicle_id = v.id" in rewritten
+    assert "vehicle_id = vehicles.id" in rewritten
     sqlglot.parse_one(rewritten, read="postgres")
+
+    ambiguous_sql = (
+        "SELECT v.id FROM vehicles v JOIN dealerships d ON v.dealership_id = d.id "
+        "WHERE id NOT IN (SELECT vehicle_id FROM sales);"
+    )
+    _, amb_recs = apply_rewrites(ambiguous_sql)
+    assert not any(r.rule_id == "NOT_IN_TO_NOT_EXISTS" for r in amb_recs)
 
     in_sql = "SELECT v.id FROM vehicles v WHERE v.id IN (SELECT s.vehicle_id FROM sales s);"
     in_rewritten, in_recs = apply_rewrites(in_sql)
@@ -101,4 +106,12 @@ def test_advisory_rewrites_do_not_auto_apply() -> None:
         rule_ids
     )
     assert all(not r.auto_apply for r in recs)
-    assert len(suggest_rewrites(sql)) == len(recs)
+
+
+def test_validate_single_statement_handles_dollar_quotes_and_rejects_multi() -> None:
+    dollar_sql = "SELECT notes FROM maintenance_records WHERE notes = $$a;b$$;"
+    assert _validate_single_statement(dollar_sql) == (
+        "SELECT notes FROM maintenance_records WHERE notes = $$a;b$$"
+    )
+    with pytest.raises(ValueError, match="single SQL statement"):
+        _validate_single_statement("SELECT 1; SELECT 2;")

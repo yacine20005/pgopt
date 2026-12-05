@@ -19,6 +19,7 @@ def test_analyze_index_scenarios_validated_by_hypopg(scenario_id: str) -> None:
     top = report.index_recommendations[0]
     assert top.hypopg_validated is True
     assert top.cost_reduction_pct is not None and top.cost_reduction_pct >= 15.0
+    assert report.optimized_sql is None
 
 
 def test_s03_recommends_partial_index_and_s04_recommends_covering_index() -> None:

@@ -17,57 +17,6 @@ from pgopt.models import (
 )
 
 
-def _parse_pg_array_text(raw: str | None) -> tuple[str, ...]:
-    """Parse PostgreSQL's text representation of an array (e.g. pg_stats.most_common_vals)."""
-    if not raw:
-        return ()
-    text = raw.strip()
-    if len(text) < 2 or not (text.startswith("{") and text.endswith("}")):
-        return ()
-    inner = text[1:-1]
-    if not inner:
-        return ()
-
-    items: list[str] = []
-    buf: list[str] = []
-    in_quotes = False
-    was_quoted = False
-    i = 0
-    n = len(inner)
-
-    while i < n:
-        ch = inner[i]
-        if in_quotes:
-            if ch == "\\":
-                if i + 1 < n:
-                    buf.append(inner[i + 1])
-                    i += 1
-            elif ch == '"':
-                if i + 1 < n and inner[i + 1] == '"':
-                    buf.append('"')
-                    i += 1
-                else:
-                    in_quotes = False
-            else:
-                buf.append(ch)
-        else:
-            if ch == '"':
-                in_quotes = True
-                was_quoted = True
-            elif ch == ",":
-                val = "".join(buf)
-                items.append("" if (val == "NULL" and not was_quoted) else val)
-                buf.clear()
-                was_quoted = False
-            else:
-                buf.append(ch)
-        i += 1
-
-    val = "".join(buf)
-    items.append("" if (val == "NULL" and not was_quoted) else val)
-    return tuple(items)
-
-
 def _format_bytes(num_bytes: int) -> str:
     size = float(num_bytes)
     for unit in ("B", "KB", "MB", "GB"):
@@ -242,7 +191,7 @@ def inspect_tables(
                 attname,
                 null_frac,
                 n_distinct,
-                most_common_vals::text,
+                most_common_vals::text::text[],
                 most_common_freqs,
                 correlation
             FROM pg_stats
@@ -253,7 +202,7 @@ def inspect_tables(
             (schema, target_names),
         )
         for tbl_name, attname, null_frac, n_distinct, mcv_raw, mcf_raw, corr in cur.fetchall():
-            mcv = _parse_pg_array_text(mcv_raw)
+            mcv = tuple(str(v) if v is not None else "" for v in mcv_raw) if mcv_raw else ()
             mcf = tuple(float(x) for x in mcf_raw) if mcf_raw else ()
             stats_by_table[tbl_name][attname] = ColumnStats(
                 name=attname,

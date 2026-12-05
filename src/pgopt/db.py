@@ -6,6 +6,7 @@ import os
 from typing import Any
 
 import psycopg
+import sqlglot
 
 DEFAULT_DSN = "postgresql://pgopt:pgopt@localhost:5433/pgopt"
 
@@ -35,65 +36,16 @@ def has_hypopg(conn: psycopg.Connection) -> bool:
 
 
 def _validate_single_statement(sql: str) -> str:
-    """Strip whitespace and trailing semicolon, rejecting empty or multi-statement SQL."""
+    """Validate that input contains a single SQL statement and strip trailing semicolon."""
     cleaned = sql.strip()
     if not cleaned:
         raise ValueError("SQL query must not be empty.")
-
-    in_single = False
-    in_double = False
-    in_line_comment = False
-    in_block_comment = False
-    semicolon_positions: list[int] = []
-    i = 0
-    n = len(cleaned)
-
-    while i < n:
-        ch = cleaned[i]
-        nxt = cleaned[i + 1] if i + 1 < n else ""
-
-        if in_line_comment:
-            if ch == "\n":
-                in_line_comment = False
-        elif in_block_comment:
-            if ch == "*" and nxt == "/":
-                in_block_comment = False
-                i += 1
-        elif in_single:
-            if ch == "'":
-                if nxt == "'":
-                    i += 1
-                else:
-                    in_single = False
-        elif in_double:
-            if ch == '"':
-                if nxt == '"':
-                    i += 1
-                else:
-                    in_double = False
-        else:
-            if ch == "-" and nxt == "-":
-                in_line_comment = True
-                i += 1
-            elif ch == "/" and nxt == "*":
-                in_block_comment = True
-                i += 1
-            elif ch == "'":
-                in_single = True
-            elif ch == '"':
-                in_double = True
-            elif ch == ";":
-                semicolon_positions.append(i)
-        i += 1
-
-    if semicolon_positions:
-        if len(semicolon_positions) > 1 or semicolon_positions[0] != n - 1:
-            raise ValueError("Only a single SQL statement is allowed in explain_query.")
-        cleaned = cleaned[:-1].strip()
-
-    if not cleaned:
+    stmts = [stmt for stmt in sqlglot.parse(cleaned, read="postgres") if stmt is not None]
+    if not stmts:
         raise ValueError("SQL query must not be empty.")
-    return cleaned
+    if len(stmts) > 1:
+        raise ValueError("Only a single SQL statement is allowed in explain_query.")
+    return cleaned.removesuffix(";").strip()
 
 
 def explain_query(

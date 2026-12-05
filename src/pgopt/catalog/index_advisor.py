@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from pgopt.models import ColumnStats, ExecutionPlan, IndexRecommendation, TableInfo
+from pgopt.models import ColumnStats, IndexRecommendation, TableInfo
 from pgopt.sql_analysis.extractor import PredicateInfo, QueryStructure
 
 _MIN_INDEX_TABLE_ROWS = 500
@@ -39,6 +39,11 @@ def _format_where_literal(literal: str) -> str:
     return f"'{escaped}'"
 
 
+def _normalize_predicate(pred: str) -> str:
+    no_casts = re.sub(r"::[a-z0-9_ ]+", "", pred)
+    return re.sub(r"\s+", " ", no_casts.replace("(", "").replace(")", "").strip()).lower()
+
+
 def _is_already_indexed(
     table: TableInfo,
     columns: tuple[str, ...],
@@ -62,7 +67,10 @@ def _is_already_indexed(
             covered = set(idx.key_columns) | set(idx.include_columns)
             if not set(include_columns).issubset(covered):
                 continue
-        if where_clause is None or idx.predicate is not None:
+        if idx.predicate is None or (
+            where_clause is not None
+            and _normalize_predicate(idx.predicate) == _normalize_predicate(where_clause)
+        ):
             return True
     return False
 
@@ -148,11 +156,9 @@ def _add_candidate(
 
 def recommend_indexes(
     query: QueryStructure,
-    plan: ExecutionPlan,
     tables: dict[str, TableInfo],
 ) -> list[IndexRecommendation]:
-    """Synthesize candidate indexes from query AST, plan nodes, and pg_stats metadata."""
-    del plan  # Plan node usage is validated downstream via HypoPG / execution checks.
+    """Synthesize candidate indexes from query AST and pg_stats catalog metadata."""
     candidates: list[IndexRecommendation] = []
     seen_ddls: set[str] = set()
 
