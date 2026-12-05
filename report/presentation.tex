@@ -1,0 +1,468 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+
+\usepackage[french]{babel}
+\usepackage{graphicx}
+\graphicspath{{figures/}{../docs/media/}{media/}}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+% Palette sobre et contrastee (sans dependance de theme externe)
+\definecolor{navy}{HTML}{0F172A}
+\definecolor{accent}{HTML}{0284C7}
+\definecolor{tealok}{HTML}{0F766E}
+\definecolor{slate}{HTML}{475569}
+\definecolor{lightbg}{HTML}{F8FAFC}
+\definecolor{bordergray}{HTML}{CBD5E1}
+
+\usetheme{default}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=navy,bg=white}
+\setbeamercolor{frametitle}{fg=white,bg=navy}
+\setbeamercolor{title}{fg=white,bg=navy}
+\setbeamercolor{subtitle}{fg=bordergray}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{block title}{fg=white,bg=accent}
+\setbeamercolor{block body}{fg=navy,bg=lightbg}
+\setbeamercolor{item}{fg=accent}
+
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip%
+  \begin{beamercolorbox}[wd=\paperwidth,sep=0.26cm,leftskip=0.35cm,rightskip=0.35cm]{frametitle}%
+    {\large\bfseries\insertframetitle}%
+    \ifx\insertframesubtitle\@empty\else%
+      \par\vspace*{2pt}{\scriptsize\textcolor{bordergray}{\insertframesubtitle}}%
+    \fi%
+  \end{beamercolorbox}%
+}
+
+\setbeamertemplate{footline}{%
+  \leavevmode%
+  \hbox{%
+    \begin{beamercolorbox}[wd=.75\paperwidth,ht=2.4ex,dp=1ex,leftskip=0.6cm]{author in head/foot}%
+      \tiny\textcolor{slate}{Université Paris 8 — Master 1 Informatique | Projet n°9 : \texttt{pgopt}}
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.25\paperwidth,ht=2.4ex,dp=1ex,rightskip=0.6cm]{date in head/foot}%
+      \hfill\tiny\textcolor{slate}{\insertframenumber{} / \inserttotalframenumber}
+    \end{beamercolorbox}%
+  }%
+}
+
+\newcommand{\kpi}[3]{%
+  \begin{minipage}[t]{0.23\linewidth}
+    \fcolorbox{bordergray}{lightbg}{%
+      \begin{minipage}[c][1.05cm][c]{0.92\linewidth}
+        \centering
+        {\tiny\bfseries\textcolor{slate}{#1}}\\[2pt]
+        {\large\bfseries\textcolor{#3}{#2}}
+      \end{minipage}%
+    }
+  \end{minipage}%
+}
+
+\title{\textbf{\texttt{pgopt}} — Optimisation automatique des requêtes SQL}
+\subtitle{Analyse déterministe des plans d'exécution PostgreSQL, réécriture AST, \texttt{HypoPG} et benchmark Avant/Après}
+\author{Yacine \quad---\quad Encadrant : Prof. Boubaker Daachi}
+\institute{Université Paris 8 — UFR MITSIC, Département ITN | Master 1 Informatique}
+\date{Année universitaire 2026 / 2027}
+
+\begin{document}
+
+% ============================================================================
+% SLIDE 1 : TITRE
+% ============================================================================
+{
+\setbeamertemplate{footline}{}
+\begin{frame}[plain]
+  \begin{beamercolorbox}[wd=\paperwidth,ht=\paperheight]{frametitle}
+    \vspace*{1.6cm}
+    \hspace*{1cm}\begin{minipage}{0.86\paperwidth}
+      {\small\bfseries\textcolor{accent}{PROJETS EN BASES DE DONNÉES AVANCÉES — SUJET N°9}}\\[0.5cm]
+      {\Huge\bfseries\textcolor{white}{Optimisation automatique des requêtes SQL}}\\[0.25cm]
+      {\Large\textcolor{bordergray}{Conception et évaluation de \texttt{pgopt} sous PostgreSQL 16}}\\[0.9cm]
+      \noindent\textcolor{accent}{\rule{0.35\linewidth}{2pt}}\\[0.9cm]
+      {\normalsize\textcolor{white}{\textbf{Étudiant :} Yacine \qquad|\qquad \textbf{Encadrant :} Prof. Boubaker Daachi}}\\[0.25cm]
+      {\small\textcolor{bordergray}{Université Paris 8 — UFR MITSIC, Master 1 Informatique (2026/2027)}}
+    \end{minipage}
+  \end{beamercolorbox}
+\end{frame}
+}
+
+% ============================================================================
+% SLIDE 2 : PROBLÉMATIQUE
+% ============================================================================
+\begin{frame}{Problématique : pourquoi les requêtes lentes surviennent-elles ?}
+  \framesubtitle{Du jeu de test de 5\,000 lignes au passage à l'échelle ($> 10^6$ lignes)}
+  \begin{columns}[T,totalwidth=\linewidth]
+    \begin{column}{0.54\linewidth}
+      \begin{block}{4 causes physiques majeures sous PostgreSQL}
+        \begin{enumerate}
+          \item \textbf{Parcours séquentiels} (\emph{Seq Scan}) et tris disque faute d'index composite adapté.
+          \item \textbf{Prédicats non-SARGables} : fonctions (\texttt{EXTRACT}) ou calculs (\texttt{price * 1.2 > X}) bloquant les B-trees.
+          \item \textbf{Sous-requêtes et filtrage tardif} : \texttt{HAVING} mal placé, piège du \texttt{NULL} dans \texttt{NOT IN}.
+          \item \textbf{Statistiques obsolètes} (\emph{Q-Error} élevé) et accumulation d'index redondants.
+        \end{enumerate}
+      \end{block}
+    \end{column}
+    \begin{column}{0.43\linewidth}
+      \begin{block}{Question centrale du sujet n°9}
+        Comment diagnostiquer automatiquement un plan \texttt{EXPLAIN ANALYZE}, réécrire la requête et proposer des index \textbf{validés avant déploiement}, sans boîte noire ni modification risquée ?
+      \end{block}
+      \vspace{0.25cm}
+      \small\textcolor{slate}{\textbf{Objectif :} relier théorie BDD (normalisation BCNF, algorithmes de jointure, verrous transactionnels) et mesure expérimentale reproductible.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 3 : CHOIX ARCHITECTURAL DÉTERMINISTE
+% ============================================================================
+\begin{frame}{Notre réponse : \texttt{pgopt}, un moteur 100\,\% déterministe}
+  \framesubtitle{Reproductibilité totale, zéro hallucination, double validation}
+  \begin{center}
+    \kpi{GAIN MAX MESURÉ}{471$\times$}{tealok}\hfill
+    \kpi{RÉDUCTION I/O}{99,8\,\%}{accent}\hfill
+    \kpi{ÉQUIVALENCE MD5}{12 / 12 OK}{tealok}\hfill
+    \kpi{VOLUMÉTRIE BASE}{1\,030\,255}{navy}
+  \end{center}
+  \vspace{0.15cm}
+  \begin{columns}[T,totalwidth=\linewidth]
+    \begin{column}{0.48\linewidth}
+      \begin{block}{4 piliers complémentaires}
+        \footnotesize
+        \begin{itemize}
+          \item \textbf{\texttt{EXPLAIN (ANALYZE, BUFFERS, JSON)}} : vérité terrain (\emph{self time}, \emph{Q-Error}, tampons).
+          \item \textbf{AST \texttt{sqlglot}} : réécritures SARGables déterministes.
+          \item \textbf{Catalogue système} : \texttt{pg\_stats} (MCV, \texttt{n\_distinct}), \texttt{pg\_index}, \texttt{pg\_constraint}.
+          \item \textbf{\texttt{HypoPG} + Benchmark} : coût virtuel instantané puis preuve réelle Avant/Après.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\linewidth}
+      \begin{block}{Pourquoi pas une approche LLM ?}
+        \footnotesize
+        \begin{itemize}
+          \item Zéro appel externe, \textbf{latence locale $<$ 30 ms}.
+          \item Aucun index imaginaire ni syntaxe invalide.
+          \item Chaque recommandation s'appuie sur un calcul vérifiable et une règle explicite.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 4 : ARCHITECTURE & SÛRETÉ
+% ============================================================================
+\begin{frame}{Architecture modulaire et sûreté d'exécution}
+  \framesubtitle{Découplage cœur métier / CLI (\texttt{Rich}) / TUI (\texttt{Textual OLED})}
+  \begin{center}
+    \begin{tikzpicture}[
+      node distance=0.55cm and 0.55cm,
+      box/.style={rectangle, rounded corners=3pt, draw=navy, fill=lightbg, thick, text width=2.7cm, minimum height=0.95cm, align=center, font=\scriptsize},
+      hi/.style={rectangle, rounded corners=3pt, draw=accent, fill=accent!10, thick, text width=2.7cm, minimum height=0.95cm, align=center, font=\scriptsize},
+      arr/.style={-{Stealth[length=2mm]}, thick, color=navy}
+    ]
+      \node[box] (in) {\textbf{Requête SQL} \\ \tiny validée mono-stmt};
+      \node[box, right=of in] (ast) {\textbf{\texttt{sqlglot} AST} \\ \tiny réécritures + prédicats};
+      \node[hi, right=of ast] (exp) {\textbf{\texttt{EXPLAIN JSON}} \\ \tiny \texttt{READ ONLY} + \texttt{ROLLBACK}};
+      \node[box, right=of exp] (cat) {\textbf{Catalogue PG} \\ \tiny \texttt{pg\_stats} + \texttt{pg\_index}};
+
+      \node[hi, below=of ast] (adv) {\textbf{Index Advisor} \\ \tiny E-R-S, partiel, \texttt{INCLUDE}, \texttt{GIN}};
+      \node[hi, below=of exp] (hypo) {\textbf{\texttt{HypoPG}} \\ \tiny coût virtuel sans I/O};
+      \node[box, below=of cat] (bench) {\textbf{Benchmark MD5} \\ \tiny nettoyage \texttt{finally}};
+
+      \draw[arr] (in) -- (ast);
+      \draw[arr] (ast) -- (exp);
+      \draw[arr] (exp) -- (cat);
+      \draw[arr] (ast) -- (adv);
+      \draw[arr] (exp) -- (adv);
+      \draw[arr] (cat.south) -- (bench.north);
+      \draw[arr] (adv) -- (hypo);
+      \draw[arr] (hypo) -- (bench);
+    \end{tikzpicture}
+  \end{center}
+  \vspace{0.25cm}
+  \begin{columns}[T,totalwidth=\linewidth]
+    \begin{column}{0.32\linewidth}
+      \centering\small\textbf{\texttt{READ ONLY + ROLLBACK}}\\
+      \footnotesize Aucune mutation possible pendant \texttt{analyze}.
+    \end{column}
+    \begin{column}{0.32\linewidth}
+      \centering\small\textbf{DDL \texttt{CONCURRENTLY}}\\
+      \footnotesize Évite le verrou bloquant sur les écritures en prod.
+    \end{column}
+    \begin{column}{0.32\linewidth}
+      \centering\small\textbf{Nettoyage \texttt{finally}}\\
+      \footnotesize Zéro index temporaire résiduel après benchmark.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 5 : SCHÉMA AUTOMOBILE BCNF
+% ============================================================================
+\begin{frame}{Jeu de données automobile normalisé (3NF / BCNF)}
+  \framesubtitle{Inspiré du cours SQL (\texttt{VEHICULE}/\texttt{VEHOCCAS}) — 1\,030\,255 lignes en preset \texttt{medium}}
+  \begin{columns}[T,totalwidth=\linewidth]
+    \begin{column}{0.55\linewidth}
+      \begin{table}
+        \scriptsize
+        \setlength{\tabcolsep}{3.5pt}
+        \begin{tabular}{@{}lrl@{}}
+          \toprule
+          \textbf{Table (BCNF)} & \textbf{Lignes} & \textbf{Rôle / Biais} \\
+          \midrule
+          \texttt{manufacturers} & 25 & Constructeurs \\
+          \texttt{models} & 150 & Modèles, moteurs \\
+          \texttt{dealerships} & 80 & Concessions \\
+          \texttt{customers} & 80\,000 & Segments biaisés \\
+          \texttt{vehicles} & 200\,000 & 75\% \texttt{sold}, 2\% \texttt{maint.} \\
+          \texttt{sales} & 150\,000 & 3 FK sans index \\
+          \texttt{maintenance\_records} & 600\,000 & 2\% \texttt{'brake'} (\texttt{trgm}) \\
+          \midrule
+          \textbf{Total} & \textbf{1\,030\,255} & $\approx 6\,\text{s}$ + \texttt{VACUUM} \\
+          \bottomrule
+        \end{tabular}
+      \end{table}
+    \end{column}
+    \begin{column}{0.42\linewidth}
+      \begin{block}{Justification BCNF}
+        \footnotesize
+        \begin{itemize}
+          \item Aucune dépendance partielle ni transitive (\texttt{manufacturers} $\leftarrow$ \texttt{models} $\leftarrow$ \texttt{vehicles}).
+          \item Tout déterminant non trivial est super-clé (\texttt{id}, \texttt{vin}, \texttt{email}, \texttt{(manufacturer\_id, name)}).
+        \end{itemize}
+      \end{block}
+      \vspace{0.15cm}
+      \begin{block}{Piège réaliste PostgreSQL}
+        \footnotesize
+        Les 6 clés étrangères sont laissées \textbf{sans index secondaire} au départ : coût démontré en jointure (\texttt{S05}) et en \texttt{DELETE} parent (\texttt{S11}).
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 6 : ANALYSE EXPLAIN JSON & RÈGLES
+% ============================================================================
+\begin{frame}{Analyse des plans \texttt{EXPLAIN JSON} et audit catalogue}
+  \framesubtitle{Modélisation Pydantic v2 + 7 règles de plan + 3 règles d'audit}
+  \begin{columns}[T,totalwidth=\linewidth]
+    \begin{column}{0.49\linewidth}
+      \begin{block}{Parseur \texttt{PlanNode} (Pydantic v2)}
+        \begin{itemize}
+          \item Mappage direct du JSON PostgreSQL (\emph{aliases}).
+          \item \textbf{Temps exclusif} borné à $\ge 0$ (gestion du parallélisme \emph{Gather}).
+          \item \textbf{\emph{Q-Error} par boucle} : détecte les statistiques obsolètes (exclusion des nœuds plafonnés \texttt{Limit}/\texttt{Sort}).
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.49\linewidth}
+      \begin{block}{10 règles déterministes}
+        \scriptsize
+        \begin{itemize}
+          \item \textbf{Plan (7)} : \texttt{SEQ\_SCAN\_LARGE\_TABLE}, \texttt{HIGH\_FILTER\_DISCARD}, \texttt{CARDINALITY\_MISESTIMATION}, \texttt{EXTERNAL\_DISK\_SORT}, \texttt{HASH\_BATCH\_SPILL}, \texttt{NESTED\_LOOP\_EXPLOSION}, \texttt{INDEX\_HEAP\_FETCH\_HEAVY}.
+          \item \textbf{Catalogue (3)} : \texttt{REDUNDANT\_INDEX}, \texttt{UNUSED\_INDEX} (après \texttt{pg\_stat\_force\_next\_flush()}), \texttt{UNINDEXED\_FOREIGN\_KEY}.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 7 : RÉÉCRITURES AST & INDEX ADVISOR
+% ============================================================================
+\begin{frame}{Réécritures AST (\texttt{sqlglot}), \texttt{Index Advisor} et \texttt{HypoPG}}
+  \begin{columns}[T,totalwidth=\linewidth]
+    \begin{column}{0.48\linewidth}
+      \begin{block}{5 réécritures automatiques (+ 3 conseils)}
+        \footnotesize
+        \begin{itemize}
+          \item \texttt{EXTRACT(YEAR FROM d) = 2025} $\rightarrow$ intervalle semi-ouvert SARGable.
+          \item \texttt{price\_eur * 1.2 > 84000} $\rightarrow$ \texttt{price\_eur > 70000} (exact \texttt{Decimal}).
+          \item \texttt{HAVING} sur clé de groupe $\rightarrow$ pushdown dans \texttt{WHERE}.
+          \item \texttt{NOT IN (subq)} $\rightarrow$ \texttt{NOT EXISTS} corrélé (qualification externe sûre).
+          \item Conseils : \texttt{SELECT *}, \texttt{UNION ALL}, \texttt{OFFSET} élevé.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.49\linewidth}
+      \begin{block}{Stratégies de l'\texttt{Index Advisor} + \texttt{HypoPG}}
+        \footnotesize
+        \begin{itemize}
+          \item \textbf{Composite E-R-S et E-S-R} : sous \texttt{LIMIT}, placer le \texttt{ORDER BY} avant la plage évite le \emph{Sort} physique (\textbf{S02}).
+          \item \textbf{Index couvrant \texttt{INCLUDE}} : active l'\emph{Index-Only Scan} (\textbf{S04}, \textbf{S06}).
+          \item \textbf{Index partiel} : faible cardinalité ($n_{\text{distinct}} \le 20$) et MCV $\le 10\,\%$.
+          \item \textbf{Trigrammes} : \texttt{GIN (notes gin\_trgm\_ops)} pour \texttt{ILIKE '\%brake\%'} (\textbf{S08}).
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 8 : PROTOCOLE DE BENCHMARK & ÉQUIVALENCE
+% ============================================================================
+\begin{frame}{Protocole expérimental et garantie d'équivalence}
+  \begin{columns}[T,totalwidth=\linewidth]
+    \begin{column}{0.52\linewidth}
+      \begin{block}{Mesure rigoureuse Avant / Après}
+        \begin{enumerate}
+          \item \textbf{1 warmup + 5 exécutions} par état ; report de la médiane, du P95 réel et des \emph{shared buffers}.
+          \item Index temporaires isolés (\texttt{pgopt\_bench\_*}) créés sur la base puis supprimés systématiquement dans \texttt{finally}.
+          \item En \texttt{S12}, protection explicite de l'index actif observé dans le plan avant nettoyage.
+        \end{enumerate}
+      \end{block}
+    \end{column}
+    \begin{column}{0.45\linewidth}
+      \begin{block}{Preuve d'équivalence sémantique}
+        Pour chaque scénario, PostgreSQL calcule :
+        \begin{itemize}
+          \item le cardinal exact retourné ;
+          \item un \textbf{hash MD5 complet} du résultat (ordonné par \texttt{row\_number()} si \texttt{ORDER BY ... LIMIT}, multiset sinon).
+        \end{itemize}
+        \vspace{4pt}
+        \textcolor{tealok}{\textbf{Résultat : 12 / 12 scénarios OK (match exact).}}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 9 : RÉSULTATS EXPÉRIMENTAUX S01-S12
+% ============================================================================
+\begin{frame}{Résultats globaux sur 1\,030\,255 lignes (\texttt{S01}–\texttt{S12})}
+  \begin{center}
+    \includegraphics[height=0.68\textheight]{benchmark_latency.png}
+  \end{center}
+  \vspace{-4pt}
+  \centering\small \textbf{S03 : 471$\times$} \quad|\quad \textbf{S02 : 434$\times$} \quad|\quad \textbf{S06 : 114$\times$} \quad|\quad \textbf{S04 : 107$\times$} \quad|\quad \textbf{S07 : 57$\times$} \quad|\quad \textbf{S08 (\texttt{pg\_trgm}) : 13$\times$}
+\end{frame}
+
+% ============================================================================
+% SLIDE 10 : ZOOM SUR LE SCÉNARIO S06
+% ============================================================================
+\begin{frame}{Cas d'école (\texttt{S06}) : Réécriture SARGable + Index couvrant}
+  \framesubtitle{De 3,41 ms (\emph{Seq Scan}) à 0,03 ms (\emph{Index-Only Scan}) — Accélération 113,57$\times$}
+  \begin{center}
+    \includegraphics[height=0.73\textheight]{tui_benchmark.png}
+  \end{center}
+\end{frame}
+
+% ============================================================================
+% SLIDE 11 : SCÉNARIO DE DÉMONSTRATION LIVE
+% ============================================================================
+\begin{frame}{Démonstration en direct : parcours TUI (\emph{Pitch-Black OLED}) \& CLI}
+  \begin{columns}[c,totalwidth=\linewidth]
+    \begin{column}{0.63\linewidth}
+      \includegraphics[width=\linewidth]{tui_plan.png}
+    \end{column}
+    \begin{column}{0.35\linewidth}
+      \begin{block}{Déroulé live (4 min)}
+        \footnotesize
+        \begin{enumerate}
+          \item \textbf{\texttt{S02} (\texttt{Ctrl+R})} : inspecter le \emph{Seq Scan}, \emph{Node Inspector} et l'index E-S-R validé à $-99{,}8\,\%$ par \texttt{HypoPG}.
+          \item \textbf{\texttt{S06} (\texttt{Ctrl+R} $\rightarrow$ \texttt{Ctrl+L})} : charger la réécriture dans l'éditeur puis lancer \texttt{Ctrl+B}.
+          \item \textbf{Audit (\texttt{Ctrl+A})} : exposer les 6 FK non indexées + DDL \texttt{CONCURRENTLY}.
+          \item \textbf{CLI} : \texttt{pgopt analyze -s S02 --format markdown}.
+        \end{enumerate}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 12 : ANALYSE CRITIQUE & PONTS COURS
+% ============================================================================
+\begin{frame}{Analyse critique des cas complexes et liens avec le cours}
+  \begin{columns}[T,totalwidth=\linewidth]
+    \begin{column}{0.48\linewidth}
+      \begin{block}{Lecture lucide de \texttt{S05}, \texttt{S11} et \texttt{S12}}
+        \footnotesize
+        \begin{itemize}
+          \item \textbf{\texttt{S05}} : latence améliorée ($1{,}27\times$), mais tampons en hausse ($11{,}8\text{k} \rightarrow 62{,}7\text{k}$) par passage \emph{Hash Join} $\rightarrow$ \emph{Nested Loop} indexé.
+          \item \textbf{\texttt{S11}} : \texttt{ANALYZE} corrige le \emph{Q-Error} sans accélérer la requête faute d'index ; piège du \texttt{DELETE} parent sur FK non indexées.
+          \item \textbf{\texttt{S12}} : audit sûr grâce à \texttt{pg\_stat\_force\_next\_flush()} et protection de l'index actif.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.49\linewidth}
+      \begin{block}{Ponts directs avec le cours Master 1 BDD}
+        \footnotesize
+        \begin{itemize}
+          \item \textbf{SQL} : \texttt{VEHICULE}/\texttt{VEHOCCAS}, SARGabilité, \texttt{WHERE} vs \texttt{HAVING}, \texttt{NOT EXISTS}.
+          \item \textbf{Normalisation} : schéma BCNF sans redondance et coût des jointures.
+          \item \textbf{Transactions} : \texttt{READ ONLY} + \texttt{ROLLBACK}, verrous non bloquants \texttt{CONCURRENTLY}.
+          \item \textbf{Bases distribuées} : \texttt{PARTITION BY LIST/RANGE} (\emph{partition pruning}) au-delà de l'index B-tree.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 13 : LIMITES, PERSPECTIVES & CONCLUSION
+% ============================================================================
+\begin{frame}{Limites, perspectives et conclusion}
+  \begin{columns}[T,totalwidth=\linewidth]
+    \begin{column}{0.48\linewidth}
+      \begin{block}{Limites et évolutions futures}
+        \begin{itemize}
+          \item Optimisation \textbf{mono-requête} : arbitrage écritures/WAL à pondérer via \texttt{pg\_stat\_statements}.
+          \item \texttt{HypoPG} ne simule pas \texttt{GIN} et nos benchmarks mesurent un cache à chaud.
+          \item \textbf{Perspectives} : porte de régression CI/CD (\texttt{pgopt check}) et recommandations de partitionnement déclaratif.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.49\linewidth}
+      \begin{block}{Bilan du projet}
+        \begin{itemize}
+          \item Architecture propre, testée (\textbf{52 tests} + \texttt{ruff}) et directement utilisable en CLI et TUI.
+          \item Démarche scientifique complète : diagnostic, réécriture, validation virtuelle, benchmark vérifié par MD5.
+          \item Gains réels jusqu'à \textbf{471$\times$} sur \textbf{1\,030\,255} lignes.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 14 : ANNEXE Q&A
+% ============================================================================
+\begin{frame}{Questions du jury — Points techniques clés}
+  \begin{columns}[T,totalwidth=\linewidth]
+    \begin{column}{0.48\linewidth}
+      \begin{block}{Pourquoi \texttt{NOT IN} $\rightarrow$ \texttt{NOT EXISTS} ?}
+        \footnotesize En logique trivaluée SQL, un \texttt{NULL} dans la sous-requête rend \texttt{NOT IN} vide pour toute la requête. Sur une FK \texttt{NOT NULL} (\texttt{sales.vehicle\_id}), la sémantique est sûre ; sinon \texttt{pgopt} ajoute un avertissement.
+      \end{block}
+      \vspace{0.1cm}
+      \begin{block}{Comment éviter les blocages en production ?}
+        \footnotesize Les index utilisent \texttt{CREATE INDEX CONCURRENTLY} (sans verrou bloquant les écritures) et l'analyse tourne sous \texttt{READ ONLY} + \texttt{ROLLBACK}.
+      \end{block}
+    \end{column}
+    \begin{column}{0.49\linewidth}
+      \begin{block}{Pourquoi \texttt{status} $\rightarrow$ \texttt{listed\_at} $\rightarrow$ \texttt{price\_eur} ?}
+        \footnotesize L'égalité (\texttt{status = 'available'}) partitionne d'abord l'arbre ; placer le tri (\texttt{listed\_at DESC}) avec \texttt{LIMIT 20} arrête l'\emph{Index Scan} au 20\textsuperscript{e} tuple valide sans \emph{Sort}.
+      \end{block}
+      \vspace{0.1cm}
+      \begin{block}{Comment garantir l'équivalence ?}
+        \footnotesize Empreinte MD5 sur l'ensemble des tuples retournés (ordonné si \texttt{ORDER BY ... LIMIT}, multiset sinon) : \textbf{12/12 scénarios exacts}.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}

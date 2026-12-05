@@ -1,0 +1,466 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+
+\usepackage[french]{babel}
+\usepackage[margin=2.1cm,headheight=14pt]{geometry}
+\usepackage{graphicx}
+\graphicspath{{figures/}{../docs/media/}{media/}}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{navy}{HTML}{0F172A}
+\definecolor{accent}{HTML}{0284C7}
+\definecolor{tealok}{HTML}{0F766E}
+\definecolor{slate}{HTML}{475569}
+\definecolor{codebg}{HTML}{F8FAFC}
+\definecolor{rulegray}{HTML}{CBD5E1}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=navy,
+  urlcolor=accent,
+  citecolor=navy,
+  pdftitle={pgopt - Optimisation automatique des requetes SQL},
+  pdfauthor={Yacine}
+}
+\emergencystretch 3em
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{slate}{Université Paris 8 — UFR MITSIC | Master 1 Informatique}}
+\fancyhead[R]{\small\textcolor{slate}{Projet n°9 — \texttt{pgopt}}}
+\fancyfoot[L]{\small\textcolor{slate}{Année universitaire 2026/2027}}
+\fancyfoot[R]{\small\textcolor{slate}{\thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstdefinelanguage{PGSQL}{
+  morekeywords={SELECT,FROM,WHERE,AND,OR,NOT,IN,EXISTS,JOIN,ON,INNER,LEFT,GROUP,BY,HAVING,ORDER,DESC,ASC,LIMIT,CREATE,INDEX,CONCURRENTLY,IF,EXISTS,DROP,USING,INCLUDE,EXPLAIN,ANALYZE,BUFFERS,FORMAT,JSON,SET,LOCAL,TRANSACTION,READ,ONLY,ROLLBACK,BETWEEN,EXTRACT,YEAR,DATE,TIMESTAMP,USING,gin,gin_trgm_ops,AS},
+  sensitive=false,
+  morecomment=[l]{--},
+  morestring=[b]'
+}
+
+\lstset{
+  language=PGSQL,
+  basicstyle=\ttfamily\small\color{navy},
+  keywordstyle=\bfseries\color{accent},
+  commentstyle=\itshape\color{slate},
+  stringstyle=\color{tealok},
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{rulegray},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  aboveskip=8pt,
+  belowskip=8pt
+}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+% ============================================================================
+% PAGE DE GARDE
+% ============================================================================
+\begin{titlepage}
+  \thispagestyle{empty}
+  \begin{flushleft}
+    \textbf{\Large Université Paris 8 — UFR MITSIC} \\
+    \textcolor{slate}{Département ITN — Master 1 Informatique}
+  \end{flushleft}
+  \vspace{2.2cm}
+  \noindent\textcolor{accent}{\rule{\linewidth}{2pt}}
+  \vspace{0.8cm}
+  \begin{flushleft}
+    {\small\bfseries\textcolor{accent}{PROJETS EN BASES DE DONNÉES AVANCÉES — SUJET N°9}}\\[0.4cm]
+    {\Huge\bfseries\textcolor{navy}{Optimisation automatique des requêtes SQL à partir de l'analyse des plans d'exécution}}\\[0.5cm]
+    {\Large\textcolor{slate}{Conception, implémentation déterministe et évaluation expérimentale de l'outil \texttt{pgopt} sous PostgreSQL 16}}
+  \end{flushleft}
+  \vspace{0.6cm}
+  \noindent\textcolor{rulegray}{\rule{\linewidth}{0.8pt}}
+  \vspace{1.2cm}
+
+  \noindent\begin{tabularx}{\linewidth}{@{}lX@{}}
+    \textbf{Étudiant :} & Yacine \\
+    \textbf{Enseignant encadrant :} & Prof. Boubaker Daachi \\
+    \textbf{Technologies principales :} & Python 3.11, PostgreSQL 16, \texttt{HypoPG}, \texttt{sqlglot}, \texttt{Pydantic v2}, \texttt{Typer}/\texttt{Rich}, \texttt{Textual} \\
+    \textbf{Jeu de données :} & Plateforme automobile normalisée 3NF/BCNF (1\,030\,255 lignes) \\
+    \textbf{Année universitaire :} & 2026 / 2027 \\
+  \end{tabularx}
+
+  \vfill
+  \noindent\fcolorbox{rulegray}{codebg}{%
+    \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+      \vspace{6pt}
+      \small\textbf{Résumé.} Lorsque le volume d'une base relationnelle dépasse le million d'enregistrements, des requêtes SQL fonctionnellement valides subissent des dégradations brutales de latence dues aux parcours séquentiels complets, aux prédicats non-SARGables, aux tris externes sur disque ou aux statistiques obsolètes. Ce rapport présente \textbf{\texttt{pgopt}}, un assistant d'analyse et d'optimisation SQL \textbf{100\,\% déterministe} pour PostgreSQL 16. L'outil combine l'introspection sécurisée des plans \texttt{EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)}, l'analyse et la réécriture d'arbres syntaxiques via \texttt{sqlglot}, la consultation directe du catalogue système (\texttt{pg\_stats}, \texttt{pg\_index}, \texttt{pg\_constraint}), la validation instantanée par index hypothétiques (\texttt{HypoPG}) et un banc de test Avant/Après vérifiant systématiquement l'équivalence sémantique par empreinte MD5. Évalué sur un schéma automobile BCNF de \textbf{1\,030\,255 lignes} réparties sur 12 scénarios, \texttt{pgopt} obtient des accélérations mesurées jusqu'à \textbf{471$\times$} avec 12/12 vérifications d'équivalence exactes.
+      \vspace{6pt}
+    \end{minipage}%
+  }
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+% 1. ÉTUDE BIBLIOGRAPHIQUE ET PROBLÉMATIQUE
+% ============================================================================
+\section{Introduction, problématique et étude bibliographique}
+
+\subsection{Contexte et problématique}
+Le langage SQL étant déclaratif, le développeur exprime \emph{le résultat souhaité} et délègue au SGBD le choix de la stratégie d'exécution physique. Sous PostgreSQL, l'optimiseur basé sur les coûts (\emph{Cost-Based Optimizer}, CBO) s'appuie sur les histogrammes, les fréquences des valeurs les plus courantes (\emph{Most Common Values}, MCV) et le taux de corrélation physique stockés dans \texttt{pg\_stats} pour arbitrer entre un parcours séquentiel (\emph{Seq Scan}), un parcours d'index B-tree (\emph{Index Scan}, \emph{Index-Only Scan}, \emph{Bitmap Heap Scan}) et plusieurs algorithmes de jointure (\emph{Hash Join}, \emph{Merge Join}, \emph{Nested Loop}).
+
+En pratique, une requête qui répond en quelques millisecondes sur un jeu de test de 5\,000 lignes s'effondre dès que les tables atteignent le million d'enregistrements. Ce décrochage provient de quatre causes récurrentes :
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Absence ou mauvaise structure d'index} : parcours complets de tables (\emph{Seq Scan}) avec rejet massif de tuples par filtre, ou tris explicites en mémoire/disque pour satisfaire un \texttt{ORDER BY ... LIMIT}.
+  \item \textbf{Prédicats non-SARGables} (\emph{Search ARGument-able}) : l'enrobage d'une colonne dans une fonction (\texttt{EXTRACT(YEAR FROM col)}) ou une expression arithmétique (\texttt{prix * 1.2 > seuil}) empêche l'optimiseur d'exploiter l'ordre lexicographique d'un index B-tree.
+  \item \textbf{Sous-requêtes et filtrages mal placés} : utilisation de \texttt{HAVING} sur une clé de regroupement (filtrage tardif après agrégation) ou de \texttt{NOT IN} soumis au piège sémantique de la logique trivaluée SQL lorsque la sous-requête peut contenir \texttt{NULL}.
+  \item \textbf{Statistiques obsolètes et dette d'indexation} : écarts importants entre cardinalités estimées et réelles (\emph{Q-Error}) conduisant au choix de plans sous-optimaux, et accumulation d'index redondants ou inutilisés qui ralentissent les écritures.
+\end{enumerate}
+
+\textbf{Problématique du projet n°9.} \emph{Comment concevoir un assistant capable d'inspecter automatiquement un plan d'exécution PostgreSQL réel, d'en expliquer les goulots d'étranglement à partir des statistiques du catalogue, de proposer des réécritures sémantiquement équivalentes et des index adaptés validés avant toute mise en production, tout en mesurant objectivement les gains Avant/Après ?}
+
+\subsection{Étude bibliographique et positionnement}
+L'écosystème PostgreSQL propose plusieurs briques spécialisées, mais rarement réunies dans un pipeline unifié, reproductible et transparent :
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Comparaison de \texttt{pgopt} avec les principaux outils de diagnostic PostgreSQL}
+  \begin{tabularx}{\linewidth}{@{}lYYYY@{}}
+    \toprule
+    \textbf{Outil / Extension} & \textbf{Mécanisme principal} & \textbf{Forces} & \textbf{Limites} & \textbf{Apport de \texttt{pgopt}} \\
+    \midrule
+    \texttt{EXPLAIN ANALYZE} & Mesure native du planificateur & Vérité terrain (temps réel, buffers, \emph{Q-Error}) & Verbeux ; aucun conseil de réécriture ni d'index & Parseur JSON Pydantic + 7 règles diagnostiques \\
+    \texttt{pg\_stat\_statements} & Agrégation de charge serveur & Identifie les requêtes globalement coûteuses & Ne réécrit pas le SQL ; pas de conseil d'index & Complémentaire sur la détection de charge \\
+    \texttt{HypoPG} & Index hypothétiques en mémoire & Mesure le coût d'un index sans écriture disque & Ne crée pas les candidats ni ne réécrit la requête & Génération automatique + validation \texttt{HypoPG} \\
+    \textbf{Dexter} & Heuristiques + \texttt{HypoPG} & Automatisation d'indexation simple & Pas de réécriture AST ni de benchmark MD5 intégré & Double moteur AST \texttt{sqlglot} + \texttt{Index Advisor} + Benchmark MD5 \\
+    Assistants LLM & Génération probabiliste de SQL & Explications textuelles souples & Hallucinations d'index/syntaxe, non reproductible & \textbf{100\,\% déterministe}, zéro hallucination \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ============================================================================
+% 2. CAHIER DES CHARGES FONCTIONNEL ET TECHNIQUE
+% ============================================================================
+\section{Cahier des charges fonctionnel et technique}
+
+\subsection{Exigences fonctionnelles}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{RF1 — Exécution sécurisée d'\texttt{EXPLAIN}} : exécuter \texttt{EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)} sur une requête unique validée, sans jamais modifier la base.
+  \item \textbf{RF2 — Diagnostic de plan physique} : calculer le temps exclusif (\emph{self time}), le ratio d'erreur de cardinalité (\emph{Q-Error}) et l'empreinte mémoire (\emph{shared hit/read buffers}) pour déclencher des règles explicites.
+  \item \textbf{RF3 — Réécriture syntaxique sûre} : détecter et réécrire automatiquement les anti-patterns SARGables et sous-requêtes via arbre syntaxique abstrait (\texttt{sqlglot}), tout en signalant les transformations à risque sémantique (\texttt{SELECT *}, \texttt{UNION}, \texttt{OFFSET}).
+  \item \textbf{RF4 — Conseiller d'index guidé par le catalogue} : synthétiser des index B-tree composites (ordre \emph{Égalité $\rightarrow$ Plage $\rightarrow$ Tri} ou \emph{Égalité $\rightarrow$ Tri $\rightarrow$ Plage} sous \texttt{LIMIT}), partiels (valeurs MCV rares), couvrants (\texttt{INCLUDE}), clés étrangères et \texttt{GIN pg\_trgm}.
+  \item \textbf{RF5 — Validation virtuelle via \texttt{HypoPG}} : quantifier la baisse de coût estimé avant toute matérialisation physique, avec mode dégradé propre si l'extension est absente.
+  \item \textbf{RF6 — Audit de dette d'indexation} : repérer les index redondants (préfixe couvert), inutilisés (\texttt{idx\_scan = 0}) et les clés étrangères non indexées.
+  \item \textbf{RF7 — Benchmark Avant/Après et preuves} : exécuter plusieurs itérations, comparer médiane/P95/buffers, vérifier l'équivalence exacte des résultats (MD5), nettoyer les index temporaires et exporter JSON, Markdown et graphiques PNG.
+\end{itemize}
+
+\subsection{Exigences non fonctionnelles et pile technique}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Sûreté (RNF1)} : transactions strictement \texttt{SET LOCAL TRANSACTION READ ONLY} avec \texttt{statement\_timeout}, \texttt{ROLLBACK} systématique, génération systématique de DDL \texttt{CONCURRENTLY} et nettoyage garanti dans un bloc \texttt{finally}.
+  \item \textbf{Reproductibilité (RNF2)} : schéma 3NF/BCNF déterministe, graines fixes par \texttt{hashtext()}, suites de tests unitaires et d'intégration en direct sur PostgreSQL 16.
+  \item \textbf{Ergonomie (RNF3)} : séparation nette entre cœur métier Python 3.11, interface CLI scriptable (\texttt{Typer} + \texttt{Rich}) et interface interactive clavier-d'abord (\texttt{Textual} en thème \emph{Pitch-Black OLED}).
+\end{itemize}
+
+% ============================================================================
+% 3. CONCEPTION ET ARCHITECTURE DU SYSTÈME
+% ============================================================================
+\section{Conception de l'architecture du système}
+
+L'architecture de \texttt{pgopt} adopte une séparation stricte entre la couche d'accès PostgreSQL, le moteur d'analyse et de recommandation, le moteur de benchmark et les interfaces utilisateur.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+    node distance=0.8cm and 1.1cm,
+    box/.style={rectangle, rounded corners=4pt, draw=navy, fill=codebg, thick, text width=3.4cm, minimum height=1.15cm, align=center, font=\small},
+    accentbox/.style={rectangle, rounded corners=4pt, draw=accent, fill=accent!8, thick, text width=3.4cm, minimum height=1.15cm, align=center, font=\small},
+    arrow/.style={-{Stealth[length=2.5mm]}, thick, color=navy}
+  ]
+    \node[box] (sql) {\textbf{Requête SQL} \\ \footnotesize Scénario ou ad-hoc};
+    \node[box, right=of sql] (ast) {\textbf{Analyseur AST} \\ \footnotesize \texttt{sqlglot}: extraction \& réécritures};
+    \node[accentbox, right=of ast] (adv) {\textbf{Index Advisor} \\ \footnotesize E-R-S/E-S-R, partiel, \texttt{INCLUDE}, \texttt{GIN}};
+
+    \node[box, below=of sql] (explain) {\textbf{Exécution \texttt{EXPLAIN}} \\ \footnotesize \texttt{READ ONLY} + \texttt{ROLLBACK}};
+    \node[accentbox, right=of explain] (parser) {\textbf{Parseur \& Règles} \\ \footnotesize Pydantic v2, \emph{Q-Error}, 7 règles};
+    \node[box, right=of parser] (cat) {\textbf{Catalogue PG} \\ \footnotesize \texttt{pg\_stats}, \texttt{pg\_index}, \texttt{pg\_constraint}};
+
+    \node[box, below=of explain] (ui) {\textbf{Interfaces CLI / TUI} \\ \footnotesize \texttt{Rich} \& \texttt{Textual OLED}};
+    \node[accentbox, right=of ui] (hypo) {\textbf{Validation \texttt{HypoPG}} \\ \footnotesize Coût virtuel avant création};
+    \node[box, right=of hypo] (bench) {\textbf{Benchmark Avant/Après} \\ \footnotesize Médiane/P95 + hash MD5 + PNG};
+
+    \draw[arrow] (sql) -- (ast);
+    \draw[arrow] (sql) -- (explain);
+    \draw[arrow] (explain) -- (parser);
+    \draw[arrow] (parser) -- (cat);
+    \draw[arrow] (ast) -- (adv);
+    \draw[arrow] (cat) -- (adv);
+    \draw[arrow] (adv.south east) |- (hypo.north east);
+    \draw[arrow] (hypo) -- (bench);
+    \draw[arrow] (parser) -- (ui);
+    \draw[arrow] (hypo) -- (ui);
+    \draw[arrow] (bench.south) -- ++(0,-0.35) -| (ui.south);
+  \end{tikzpicture}
+  \caption{Pipeline décisionnel et déterministe de \texttt{pgopt}}
+\end{figure}
+
+\subsection{Découpage modulaire et sûreté transactionnelle}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Modèles (\texttt{models.py})} : utilisation ciblée de \textbf{Pydantic v2} pour \texttt{PlanNode} (mappage direct des clés JSON de PostgreSQL avec alias \texttt{"Node Type"}, \texttt{"Actual Rows"}, etc., réduisant le parseur à 60 lignes) et de \texttt{dataclass(frozen=True, slots=True)} pour les structures immuables de domaine.
+  \item \textbf{Sûreté (\texttt{db.py})} : la fonction \texttt{explain\_query} rejette les lots multi-instructions via \texttt{sqlglot.parse}, ouvre une transaction en lecture seule (\texttt{SET LOCAL TRANSACTION READ ONLY}), impose un délai maximal (\texttt{statement\_timeout = 30000}), puis exécute un \texttt{ROLLBACK} dans le bloc \texttt{finally}. Ce choix assure le même isolement strict que les mécanismes transactionnels étudiés en cours.
+  \item \textbf{Orchestration (\texttt{analyzer.py})} : la fonction \texttt{analyze\_query} exécute l'analyse sur la requête originale \emph{et} sur la requête réécrite lorsque une réécriture automatique s'applique, évitant de recommander des index incompatibles avec un prédicat non-SARGable déjà corrigé.
+\end{itemize}
+
+% ============================================================================
+% 4. MODÈLE CONCEPTUEL ET LOGIQUE DES DONNÉES
+% ============================================================================
+\section{Modèle conceptuel, schéma logique et normalisation (BCNF)}
+
+\subsection{Domaine automobile et schéma relationnel}
+En écho direct aux tables \texttt{VEHICULE} et \texttt{VEHOCCAS} du cours de SQL, la base modélise une plateforme automobile à 7 relations :
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \texttt{manufacturers(\underline{id}, name, country)} — \textbf{25} lignes.
+  \item \texttt{models(\underline{id}, \#manufacturer\_id, name, segment, fuel\_type, launch\_year)} — \textbf{150} lignes, contrainte d'unicité sur \texttt{(manufacturer\_id, name)}.
+  \item \texttt{dealerships(\underline{id}, name, city, region, postal\_code)} — \textbf{80} lignes.
+  \item \texttt{customers(\underline{id}, full\_name, email, city, customer\_segment, created\_at)} \\ — \textbf{80\,000} lignes.
+  \item \texttt{vehicles(\underline{id}, vin, \#model\_id, \#dealership\_id, model\_year, mileage\_km, price\_eur, status, listed\_at, description)} — \textbf{200\,000} lignes.
+  \item \texttt{sales(\underline{id}, \#vehicle\_id, \#customer\_id, \#dealership\_id, sale\_date, final\_price\_eur, payment\_method, status)} — \textbf{150\,000} lignes.
+  \item \texttt{maintenance\_records(\underline{id}, \#vehicle\_id, service\_date, service\_type, cost\_eur, mileage\_at\_service, notes)} — \textbf{600\,000} lignes.
+\end{itemize}
+
+Le jeu de données par défaut (\texttt{medium}) totalise exactement \textbf{1\,030\,255 enregistrements}, générés côté serveur en $\approx 6\,\text{s}$ via \texttt{generate\_series} et \texttt{hashtext()}, suivis d'un \texttt{VACUUM ANALYZE}. Des distributions asymétriques réalistes reproduisent les cas difficiles de l'optimiseur : \texttt{vehicles.status} compte 75\,\% de véhicules \texttt{sold}, 18\,\% \texttt{available}, 5\,\% \texttt{reserved} et 2\,\% \texttt{maintenance} ; \texttt{mileage\_km < 3000} représente $\approx 1{,}5\,\%$ du parc et le motif \texttt{'brake'} apparaît dans $\approx 2\,\%$ des notes d'entretien.
+
+\subsection{Preuve de normalisation en 3NF / BCNF}
+Une relation est en forme normale de Boyce-Codd (BCNF) si, pour toute dépendance fonctionnelle non triviale $X \rightarrow Y$, $X$ est une super-clé.
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{1NF et 2NF} : tous les attributs sont scalaires et atomiques ; toutes les tables disposent d'une clé primaire mono-attribut \texttt{id}, et la seule clé candidate composite \texttt{models(manufacturer\_id, name)} ne porte que des attributs dépendant du couple complet. Aucune dépendance partielle n'existe.
+  \item \textbf{3NF et BCNF} : les dépendances transitives sont éliminées par décomposition : les attributs constructeur (\texttt{name}, \texttt{country}) résident dans \texttt{manufacturers} (et non dans \texttt{models} ni \texttt{vehicles}) ; les attributs modèle (\texttt{segment}, \texttt{fuel\_type}) résident dans \texttt{models} ; les données concession (\texttt{name}, \texttt{city}, \texttt{region}) résident dans \texttt{dealerships}. Dans chaque relation, tout déterminant non trivial (\texttt{id}, \texttt{vin}, \texttt{email}, \texttt{manufacturers.name}, \texttt{(manufacturer\_id, name)}) est une super-clé.
+\end{enumerate}
+
+\textbf{Absence délibérée d'index secondaires initiaux.} PostgreSQL crée un index B-tree sur les clés primaires et les contraintes \texttt{UNIQUE}, mais \emph{pas} automatiquement sur les clés étrangères. Les 6 clés étrangères du schéma restent volontairement non indexées à l'initialisation afin de démontrer leur coût en jointure (\texttt{S05}) et en suppression parente (\texttt{S11}, \texttt{UNINDEXED\_FOREIGN\_KEY}).
+
+% ============================================================================
+% 5. IMPLÉMENTATION DU MOTEUR ET DES INTERFACES
+% ============================================================================
+\section{Implémentation du moteur d'optimisation et des interfaces}
+
+\subsection{Parseur \texttt{EXPLAIN JSON} et règles de diagnostic}
+Le module \texttt{plan/parser.py} désérialise directement l'arbre JSON PostgreSQL via Pydantic v2. Pour chaque nœud, \texttt{pgopt} calcule le temps inclusif ($t_{\text{total}} \times \text{loops}$), le temps exclusif borné à zéro ($t_{\text{inclusif}} - \sum t_{\text{enfants}}$, prenant en compte l'exécution parallèle sous \emph{Gather}) et le ratio d'erreur de cardinalité par boucle :
+\[
+  \text{Q-Error} = \max\left(\frac{\max(R_{\text{est}}, 1)}{\max(R_{\text{act}}, 1)},\; \frac{\max(R_{\text{act}}, 1)}{\max(R_{\text{est}}, 1)}\right)
+\]
+
+Sept règles physiques sont évaluées sur l'arbre (\texttt{plan/rules.py}) : \texttt{SEQ\_SCAN\_LARGE\_TABLE}, \texttt{HIGH\_FILTER\_DISCARD}, \texttt{CARDINALITY\_MISESTIMATION} (en excluant les nœuds à arrêt anticipé \texttt{Limit}, \texttt{Sort}, \texttt{Gather} et \texttt{Gather Merge}), \texttt{EXTERNAL\_DISK\_SORT}, \texttt{HASH\_BATCH\_SPILL}, \texttt{NESTED\_LOOP\_EXPLOSION} et \texttt{INDEX\_HEAP\_FETCH\_HEAVY}. En parallèle, l'audit de catalogue (\texttt{catalog/inspector.py}) détecte \texttt{REDUNDANT\_INDEX}, \texttt{UNUSED\_INDEX} et \texttt{UNINDEXED\_FOREIGN\_KEY}.
+
+\subsection{Réécritures AST déterministes (\texttt{sqlglot})}
+Le module \texttt{sql\_analysis/rewriter.py} transforme l'arbre syntaxique PostgreSQL tout en préservant strictement la sémantique :
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{\texttt{NON\_SARGABLE\_DATE\_EXTRACT}} : \texttt{EXTRACT(YEAR FROM col) = 2025} devient l'intervalle semi-ouvert \texttt{col >= '2025-01-01' AND col < '2026-01-01'}.
+  \item \textbf{\texttt{NON\_SARGABLE\_ARITHMETIC}} : isolement exact de la colonne via \texttt{Decimal} (par exemple \texttt{price\_eur * 1.2 > 84000} $\rightarrow$ \texttt{price\_eur > 70000}, avec inversion d'inégalité si le coefficient est négatif).
+  \item \textbf{\texttt{HAVING\_PREDICATE\_PUSHDOWN}} : déplacement dans \texttt{WHERE} des prédicats de \texttt{HAVING} portant exclusivement sur des colonnes du \texttt{GROUP BY} sans agrégat.
+  \item \textbf{\texttt{NOT\_IN\_TO\_NOT\_EXISTS} et \texttt{IN\_SUBQUERY\_TO\_EXISTS}} : réécriture vers \texttt{NOT EXISTS} avec corrélation explicite et qualification automatique sur la table externe (ou abandon sûr en cas de requête externe multi-tables ambiguë).
+  \item \textbf{Règles consultatives (\texttt{auto\_apply=False})} : \texttt{SELECT\_STAR\_PROJECTION}, \texttt{UNION\_TO\_UNION\_ALL} et \texttt{HIGH\_OFFSET\_PAGINATION} (conseil de pagination par curseur \emph{keyset}).
+\end{itemize}
+
+\subsection{Conseiller d'index, \texttt{HypoPG} et interfaces}
+Le module \texttt{catalog/index\_advisor.py} exploite les prédicats extraits par \texttt{extractor.py} et les métadonnées \texttt{pg\_stats} pour produire des candidats hiérarchisés :
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Ordonnancement composite \emph{E-R-S} et \emph{E-S-R}} : les colonnes d'égalité (triées par \texttt{n\_distinct} décroissant) précèdent les colonnes de plage puis les colonnes de tri ; en présence d'un \texttt{ORDER BY ... LIMIT}, la variante \emph{Égalité $\rightarrow$ Tri $\rightarrow$ Plage} est également proposée afin d'éviter tout \emph{Sort} physique.
+  \item \textbf{Index couvrants \texttt{INCLUDE}} : lorsque la projection n'utilise pas \texttt{SELECT *}, les colonnes projetées (jusqu'à 4 colonnes supplémentaires) sont placées dans \texttt{INCLUDE} pour autoriser un \emph{Index-Only Scan}.
+  \item \textbf{Index partiels ciblés} : si une égalité porte sur un attribut catégoriel à faible cardinalité ($0 < n_{\text{distinct}} \le 20$) dont la fréquence MCV observée dans \texttt{pg\_stats} est $\le 10\,\%$, un index partiel \texttt{WHERE col = 'val'} est proposé.
+  \item \textbf{Jointures et recherche floue textuelle} : indexation sur clés de jointure (placées avant les plages dans les index composites) et proposition d'index \texttt{GIN (col gin\_trgm\_ops)} sur les motifs \texttt{LIKE}/\texttt{ILIKE '\%...\%'}.
+  \item \textbf{Production sûre} : chaque recommandation génère la syntaxe \texttt{CREATE INDEX CONCURRENTLY IF NOT EXISTS}, évitant le verrou \texttt{SHARE} bloquant les écritures lors d'un déploiement réel.
+\end{enumerate}
+
+Les candidats B-tree sont ensuite injectés via \texttt{hypopg\_create\_index()} dans \texttt{catalog/hypopg.py} pour mesurer leur réduction de coût réelle selon le planificateur PostgreSQL (les index \texttt{GIN}, non émulés par \texttt{HypoPG}, restent préservés en liste de recommandations).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\linewidth]{tui_plan.png}
+  \caption{Interface interactive \texttt{Textual} (\emph{Pitch-Black OLED}) — onglet \emph{Plan} et \emph{Node Inspector} sur \texttt{S02}}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{tui_recommendations.png}
+    \caption{Onglet \emph{Recommendations} (\texttt{S06})}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{tui_benchmark.png}
+    \caption{Onglet \emph{Before / After} (\texttt{S06})}
+  \end{minipage}
+\end{figure}
+
+% ============================================================================
+% 6. PROTOCOLE EXPÉRIMENTAL ET RÉSULTATS
+% ============================================================================
+\section[Protocole expérimental et évaluation]{Protocole expérimental et évaluation sur 1\,030\,255 lignes}
+
+\subsection{Environnement et protocole de mesure}
+L'ensemble des mesures a été réalisé localement sur un conteneur Docker (\texttt{colima} / Docker Engine 29.5.2) hébergeant \textbf{PostgreSQL 16.16} équipé des extensions \texttt{hypopg 1.4.5}, \texttt{pg\_trgm 1.6} et \texttt{pg\_stat\_statements 1.10}, avec le jeu de données \texttt{medium} (\textbf{1\,030\,255} lignes, \texttt{VACUUM ANALYZE} effectué).
+
+Pour chacun des 12 scénarios (\texttt{S01}–\texttt{S12}) :
+\begin{itemize}[leftmargin=1.5em]
+  \item le moteur exécute \textbf{1 passe de préchauffage} (\emph{warmup}) suivie de \textbf{5 mesures} \texttt{EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)} avant et après optimisation (pour retenir la médiane, le P95 et les blocs tampons du plan représentatif) ;
+  \item une empreinte \textbf{MD5} du jeu de résultats complet est calculée en transaction \texttt{READ ONLY} (sensible à l'ordre via \texttt{row\_number()} si \texttt{ORDER BY ... LIMIT}, ou multiset via \texttt{ORDER BY h} sinon) afin de prouver que la requête optimisée retourne exactement les mêmes tuples ;
+  \item tout index temporaire \texttt{pgopt\_bench\_*} créé pour la mesure est supprimé dans un bloc \texttt{finally}.
+\end{itemize}
+
+\subsection{Résultats complets (\texttt{S01}–\texttt{S12})}
+
+\begin{table}[H]
+  \centering
+  \scriptsize
+  \caption{Résultats du benchmark Avant/Après sur le jeu \texttt{medium} (1\,030\,255 lignes, 5 runs + 1 warmup)}
+  \begin{tabularx}{\linewidth}{@{}cYrrrrrrr@{}}
+    \toprule
+    \textbf{ID} & \textbf{Scénario / Optimisation} & \textbf{Avant (ms)} & \textbf{Après (ms)} & \textbf{Gain} & \textbf{Buffers Av.} & \textbf{Buffers Ap.} & \textbf{Coût (\%)} & \textbf{Équiv.} \\
+    \midrule
+    \textbf{S01} & Seq Scan sélectif $\rightarrow$ Index couvrant \texttt{mileage\_km} & 5,76 & 0,22 & \textbf{25,71$\times$} & 3\,288 & 25 & -98,7\% & OK \\
+    \textbf{S02} & Composite E-S-R \texttt{(status, listed\_at DESC, price\_eur)} & 9,11 & 0,02 & \textbf{433,57$\times$} & 3\,360 & 23 & -99,8\% & OK \\
+    \textbf{S03} & Valeur rare \texttt{'maintenance'} $\rightarrow$ Index couvrant & 6,12 & 0,01 & \textbf{471,00$\times$} & 3\,288 & 5 & -100,0\% & OK \\
+    \textbf{S04} & Index couvrant \texttt{INCLUDE} (\emph{Index-Only Scan}) & 4,48 & 0,04 & \textbf{106,69$\times$} & 1\,475 & 7 & -99,6\% & OK \\
+    \textbf{S05} & Jointure 3 tables sur FK non indexées & 23,00 & 18,12 & \textbf{1,27$\times$} & 11\,783 & 62\,652 & -44,6\% & OK \\
+    \textbf{S06} & Réécriture \texttt{EXTRACT(YEAR)} + index couvrant & 3,41 & 0,03 & \textbf{113,57$\times$} & 1\,475 & 6 & -99,7\% & OK \\
+    \textbf{S07} & Réécriture arithmétique \texttt{price\_eur * 1.2 > 84000} & 16,53 & 0,29 & \textbf{56,62$\times$} & 3\,288 & 27 & -98,6\% & OK \\
+    \textbf{S08} & Recherche \texttt{ILIKE '\%brake\%'} + \texttt{GIN pg\_trgm} & 125,51 & 9,63 & \textbf{13,04$\times$} & 8\,337 & 6\,415 & -46,5\% & OK \\
+    \textbf{S09} & Pushdown \texttt{HAVING $\rightarrow$ WHERE} + index couvrant & 14,11 & 1,43 & \textbf{9,85$\times$} & 8\,337 & 93 & -95,9\% & OK \\
+    \textbf{S10} & Sous-requête \texttt{NOT IN $\rightarrow$ NOT EXISTS} + index & 41,47 & 15,76 & \textbf{2,63$\times$} & 4\,763 & 810 & -45,4\% & OK \\
+    \textbf{S11} & Statistiques obsolètes (\texttt{ANALYZE}, correction \emph{Q-Error}) & 31,51 & 31,44 & 1,00$\times$ & 209\,815 & 209\,815 & +23,1\% & OK \\
+    \textbf{S12} & Audit et suppression d'index redondants/inutilisés & 0,15 & 0,13 & \textbf{1,15$\times$} & 429 & 429 & 0,0\% & OK \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\linewidth]{benchmark_latency.png}
+  \caption{Comparaison des latences médianes Avant / Après (échelle logarithmique, 12 scénarios)}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[t]{0.49\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{benchmark_buffers.png}
+    \caption{Empreinte I/O (\emph{shared buffers})}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{benchmark_speedup.png}
+    \caption{Facteur d'accélération mesuré}
+  \end{minipage}
+\end{figure}
+
+% ============================================================================
+% 7. ANALYSE CRITIQUE, LIMITES ET PERSPECTIVES
+% ============================================================================
+\section{Analyse critique des résultats, limites et perspectives}
+
+\subsection{Lecture critique des résultats expérimentaux}
+Une évaluation honnête ne doit pas se limiter aux facteurs spectaculaires (\textbf{471$\times$} sur \texttt{S03}, \textbf{433{,}6$\times$} sur \texttt{S02}, \textbf{113{,}6$\times$} sur \texttt{S06}), mais expliquer aussi les cas nuancés :
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Cas \texttt{S05} — Gain de latence vs hausse des accès buffers} : la latence passe de $23{,}00\,\text{ms}$ à $18{,}12\,\text{ms}$ ($1{,}27\times$), mais les \emph{shared buffers} montent de $11\,783$ à $62\,652$. Explication physique : l'ajout de l'index composite sur la clé de jointure \texttt{maintenance\_records(vehicle\_id, service\_date)} conduit le planificateur à basculer d'un \emph{Hash Join} vers une boucle imbriquée (\emph{Nested Loop}) itérant sur les véhicules électriques. Chaque sonde répétée dans l'arbre B-tree recompte une lecture de page cache (\emph{buffer hit}). Cela illustre l'arbitrage classique coût CPU / traversées répétées d'index lorsque la sélectivité externe n'est pas suffisamment restrictive.
+  \item \textbf{Cas \texttt{S11} — Rôle de \texttt{ANALYZE} et impact des FK non indexées} : après insertion en masse sans \texttt{ANALYZE}, le planificateur sous-estime fortement la cardinalité (\emph{Q-Error} $\ge 10$). \texttt{ANALYZE maintenance\_records} corrige immédiatement la précision du modèle de coût (le coût estimé est réévalué à la hausse de $+23{,}1\,\%$ pour refléter la réalité), sans modifier le temps d'exécution car aucun index n'est créé en mode purement statistique. De plus, lors de la mise au point des tests, supprimer 25\,000 lignes sur la table parente \texttt{vehicles} provoquait un blocage supérieur à 80\,s à cause de 25\,000 parcours séquentiels sur les FK non indexées de \texttt{sales} et \texttt{maintenance\_records} — démonstration directe de la criticité de la règle \texttt{UNINDEXED\_FOREIGN\_KEY}.
+  \item \textbf{Cas \texttt{S12} — Protéger l'index actif lors de l'audit de nettoyage} : les statistiques d'usage \texttt{pg\_stat\_user\_indexes} sont asynchrones sous PostgreSQL. Sans appel explicite à \texttt{pg\_stat\_force\_next\_flush()} ni exclusion de l'index actif observé dans le plan, un nettoyage naïf peut supprimer un index nouvellement utilisé. Une fois ces deux gardes implémentées, \texttt{pgopt} supprime l'index préfixe redondant et l'index inutilisé tout en préservant l'accès rapide ($0{,}13\,\text{ms}$).
+\end{itemize}
+
+\subsection{Limites actuelles et perspectives}
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Optimisation mono-requête vs charge mixte OLTP} : ajouter un index accélère la lecture ciblée mais alourdit chaque \texttt{INSERT}/\texttt{UPDATE}/\texttt{DELETE} et la génération de journaux WAL. Une extension multi-requêtes pondérant la fréquence d'exécution issue de \texttt{pg\_stat\_statements} permettrait de maximiser le gain net sur une charge complète.
+  \item \textbf{Limites de \texttt{HypoPG} et cache à chaud} : \texttt{HypoPG} ne simule pas les index \texttt{GIN}/\texttt{pg\_trgm} et raisonne à partir des statistiques sans modéliser finement l'éviction réelle du cache disque ; les benchmarks s'exécutent par ailleurs avec des tampons déjà en mémoire (\emph{warm cache}).
+  \item \textbf{Ouverture vers le partitionnement déclaratif et l'intégration continue} : conformément au cours de \emph{Bases de données distribuées et embarquées}, lorsque les tables dépassent plusieurs dizaines de millions de lignes, l'indexation B-tree gagne à être complétée par le partitionnement déclaratif PostgreSQL (\texttt{PARTITION BY RANGE (sale\_date)} ou \texttt{PARTITION BY LIST (status)}) afin d'activer l'élagueur de partitions (\emph{partition pruning}). Enfin, l'ajout d'une commande \texttt{pgopt check} en CI/CD permettrait de bloquer automatiquement toute régression de plan ou apparition de \emph{Seq Scan} sur de grandes tables avant déploiement.
+\end{enumerate}
+
+% ============================================================================
+% 8. CONCLUSION ET RÉFÉRENCES
+% ============================================================================
+\section{Conclusion}
+
+Ce projet a permis de concevoir, implémenter et valider de bout en bout \textbf{\texttt{pgopt}}, un assistant d'optimisation SQL déterministe pour PostgreSQL 16. En articulant l'analyse des plans d'exécution réels, les réécritures syntaxiques sans perte de sémantique, l'introspection du catalogue système et la validation par \texttt{HypoPG} puis par benchmark MD5, l'outil concrétise directement les concepts fondamentaux du cursus : modélisation BCNF, sûreté transactionnelle, contrôle des verrous DDL et optimisation physique. Les expérimentations sur plus d'un million d'enregistrements confirment l'efficacité de l'approche (jusqu'à \textbf{471$\times$} d'accélération et \textbf{12/12} résultats strictement équivalents), tout en mettant en évidence la valeur indispensable d'une analyse critique des métriques I/O et statistiques.
+
+\begin{thebibliography}{9}
+  \bibitem{sujet}
+  Boubaker Daachi, \emph{Projets en bases de données avancées — Sujet n°9 : Optimisation automatique des requêtes SQL à partir de l'analyse des plans d'exécution}, Université Paris 8, UFR MITSIC, Master 1 Informatique, 2026/2027.
+
+  \bibitem{cours}
+  Boubaker Daachi, Supports de cours et travaux dirigés de Master 1 Bases de Données (\emph{Le langage SQL}, \emph{Normalisation}, \emph{Transactions}, \emph{Bases de données distribuées et embarquées}), Université Paris 8, consultés en décembre 2026.
+
+  \bibitem{pgexplain}
+  PostgreSQL Global Development Group, \emph{PostgreSQL 16 Documentation — Using EXPLAIN \& System Catalogs (\texttt{pg\_stats}, \texttt{pg\_index}, \texttt{pg\_constraint}, \texttt{pg\_stat\_user\_indexes})}, \url{https://www.postgresql.org/docs/16/using-explain.html}, consulté en décembre 2026.
+
+  \bibitem{hypopg}
+  Dalibo / HypoPG Contributors, \emph{HypoPG — Hypothetical Indexes for PostgreSQL}, \url{https://hypopg.readthedocs.io/}, consulté en décembre 2026.
+
+  \bibitem{sqlglot}
+  Toby Mao et al., \emph{sqlglot — Python SQL Parser and Transpiler}, \url{https://github.com/tobymao/sqlglot}, consulté en décembre 2026.
+
+  \bibitem{textual}
+  Textualize, \emph{Textual \& Rich Python Frameworks}, \url{https://textual.textualize.io/}, consulté en décembre 2026.
+\end{thebibliography}
+
+% ============================================================================
+% ANNEXE A — DÉCLARATION D'UTILISATION DE L'IA
+% ============================================================================
+\newpage
+\appendix
+\section{Déclaration récapitulative d'utilisation de l'IA}
+\small
+\setlist{itemsep=2pt,topsep=3pt,parsep=1pt}
+
+Conformément aux consignes obligatoires du sujet (\emph{Projets en bases de données avancées}, page 1), cette annexe déclare de manière transparente l'utilisation d'un outil d'assistance par IA durant le projet.
+
+\subsection{Déclaration de l'outil utilisé}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Assistant} : Antigravity (modèle Gemini, assistant agentique de développement).
+  \item \textbf{Mode de collaboration} : co-conception guidée par l'étudiant (interview structurée d'architecture en amont, validation phase par phase et revues critiques systématiques).
+\end{itemize}
+
+\subsection{Identification des parties concernées}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Phase 0 \& 1 (Infrastructure \& Jeu de données BCNF)} : configuration Docker (\texttt{PostgreSQL 16} + \texttt{hypopg}), schéma relationnel 7 tables, générateur déterministe \texttt{seed.py} et scénarios \texttt{S01}–\texttt{S12}.
+  \item \textbf{Phase 2 \& 3 (Cœur d'analyse et d'optimisation)} : exécution sécurisée \texttt{READ ONLY}/\texttt{ROLLBACK}, parseur \texttt{EXPLAIN JSON} (Pydantic v2), 7 règles diagnostiques, réécritures AST \texttt{sqlglot}, \texttt{Index Advisor}, intégration \texttt{HypoPG} et audit catalogue.
+  \item \textbf{Phase 4 \& 5 (Benchmark, CLI \& TUI)} : runner Avant/Après avec empreinte MD5, graphiques Matplotlib, CLI \texttt{Rich}, TUI \texttt{Textual} (\emph{Pitch-Black OLED}), et captures de démonstration.
+  \item \textbf{Phase 6 (Documentation académique)} : aide à la structuration de \texttt{docs/architecture.md}, de ce rapport LaTeX et du support Beamer à partir des résultats réellement mesurés.
+\end{itemize}
+
+\subsection{Nature de l'utilisation}
+L'assistant a été utilisé pour : l'analyse croisée des supports de cours et du sujet, la comparaison d'options d'architecture, la génération incrémentale du code Python/SQL et de sa suite de tests, le diagnostic d'anomalies observées en exécution réelle (optimisation du chargement \texttt{sales} en \emph{Hash Join}, correction de l'ordre clé de jointure avant plage dans \texttt{S05}, protection de l'index actif dans \texttt{S12}, filtrage des nœuds \texttt{Limit}/\texttt{Sort}/\texttt{Gather} dans le calcul de \emph{Q-Error}), ainsi que deux passes de revue qualité et simplification du code (\texttt{/ponytail-review}).
+
+\subsection{Principaux prompts et décisions validées par l'étudiant}
+\begin{enumerate}[leftmargin=1.5em]
+  \item \emph{« Analyse le sujet n°9 et les supports de cours BDD afin d'identifier les choix techniques et ponts théoriques pertinents. »} $\rightarrow$ Décision d'un moteur 100\,\% déterministe sans appel LLM, avec schéma automobile BCNF et double validation (\texttt{HypoPG} + benchmark MD5).
+  \item \emph{« Utilisons Pydantic pour simplifier et dégraisser le parseur JSON. »} $\rightarrow$ Refactoring de \texttt{PlanNode} réduisant le parseur à 60 lignes.
+  \item \emph{« Lance des \texttt{/ponytail-review} pour gagner en simplicité et corriger les défauts avant de poursuivre. »} $\rightarrow$ Suppression de code mort, correction du calcul de rang P95, échappement Rich/PostgreSQL et garde de concurrence dans le TUI.
+  \item \emph{« Améliore l'interface TUI avec un dark mode pitch-black adapté à un écran OLED, avec captures vidéo et PNG pour vérification à distance. »} $\rightarrow$ Refonte \texttt{Textual} thème \texttt{oled-black}, contrôle visuel de chaque capture et validation de 52 tests automatisés.
+\end{enumerate}
+
+\subsection{Vérification et responsabilité}
+Chaque module, requête SQL, calcul statistique, capture d'interface et résultat chiffré figurant dans ce rapport a été exécuté et vérifié localement sur la base PostgreSQL 16 de test (lint \texttt{ruff} sans erreur, 52 tests unitaires et d'intégration réussis, benchmark \texttt{medium} vérifié avec 12/12 équivalences MD5 exactes). L'étudiant assume l'entière responsabilité du contenu produit et est en mesure d'en expliquer chaque mécanisme lors de la démonstration et de la soutenance orale.
+
+\end{document}

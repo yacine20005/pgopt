@@ -57,6 +57,10 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
    - Passe de revue qualité (`/ponytail-review`) sur les phases 4–5 : correction du calcul de rang P95, support des commentaires `--` en fin de requête lors de l'empreinte MD5, échappement des identifiants PostgreSQL et du balisage Rich dans le TUI, verrou d'exécution concurrente des workers DB, gestion d'erreurs CLI propre et factorisation des graphiques/blocs SQL.
    - Polissage final TUI (*Pitch-Black OLED*, guide `textual-tui`) : thème natif `oled-black` (`#000000`), état réactif `busy` verrouillant les boutons pendant les opérations DB, raccourcis `F1`–`F4` par onglet, `Ctrl+L` pour charger la requête réécrite dans l'éditeur, sous-titre dynamique (`N lignes · scénario/custom`) et nouvelles captures/vidéo vérifiées.
    - Validation complète via tests CLI/TUI asynchrones, `ruff check` et génération des captures (`docs/media/`) et vidéo de démonstration.
+9. *Exécution Phase 6 (Livrables académiques en français)* :
+   - Rédaction de `docs/architecture.md` (architecture en couches Mermaid, MCD/MLD BCNF 7 tables, preuve de normalisation et ponts avec les cours de Master 1 BDD).
+   - Rédaction et compilation locale via `tectonic` de `report/rapport.tex` (13 pages couvrant les 8 livrables exigés + annexe IA obligatoire) et `report/presentation.tex` (14 diapositives Beamer 16:9 orientées soutenance).
+   - Contrôle visuel page par page des PDF générés (`report/rapport.pdf`, `report/presentation.pdf`) afin d'éliminer tout chevauchement ou débordement avant rendu final.
 
 ## 5. Références documentaires
 - Boubaker Daachi, *Projets en bases de données avancées — Sujet n°9*, Université Paris 8, UFR MITSIC, Master 1 Informatique (2026/2027).
