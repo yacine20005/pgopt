@@ -22,6 +22,39 @@ def _labels(results: list[BenchmarkResult]) -> list[str]:
     return [f"{r.scenario_id or 'Q'}: {r.title[:28]}" for r in results]
 
 
+def _save_grouped_bar_chart(
+    output_path: Path,
+    labels: list[str],
+    before_vals: list[float],
+    after_vals: list[float],
+    value_labels: list[str],
+    *,
+    xlabel: str,
+    title: str,
+    xlim_mult: float,
+) -> Path:
+    y = np.arange(len(labels))
+    height = 0.36
+    fig_h = max(4.5, 0.55 * len(labels) + 1.5)
+    fig, ax = plt.subplots(figsize=(11, fig_h))
+    ax.barh(y + height / 2, before_vals, height, label="Before", color=_BEFORE_COLOR)
+    ax.barh(y - height / 2, after_vals, height, label="After", color=_AFTER_COLOR)
+    ax.set_xscale("log")
+    ax.set_yticks(y, labels)
+    ax.invert_yaxis()
+    ax.set_xlabel(xlabel)
+    ax.set_title(title)
+    ax.grid(axis="x", linestyle="--", alpha=0.35)
+    ax.legend(loc="lower right")
+    for i, (b, a, text) in enumerate(zip(before_vals, after_vals, value_labels, strict=True)):
+        ax.text(max(b, a) * 1.12, i, text, va="center", fontsize=8)
+    ax.set_xlim(right=max(before_vals + after_vals) * xlim_mult)
+    fig.tight_layout()
+    fig.savefig(output_path, dpi=150)
+    plt.close(fig)
+    return output_path
+
+
 def generate_benchmark_charts(results: list[BenchmarkResult], output_dir: Path) -> list[Path]:
     """Render latency, buffer I/O, and speedup charts to PNG files in output_dir."""
     if not results:
@@ -30,54 +63,35 @@ def generate_benchmark_charts(results: list[BenchmarkResult], output_dir: Path) 
     output_dir.mkdir(parents=True, exist_ok=True)
     labels = _labels(results)
     y = np.arange(len(results))
-    height = 0.36
     fig_h = max(4.5, 0.55 * len(results) + 1.5)
 
-    # 1. Median Execution Latency (ms, log scale)
-    fig, ax = plt.subplots(figsize=(11, fig_h))
     before_ms = [max(r.before.median_ms, 0.01) for r in results]
     after_ms = [max(r.after.median_ms, 0.01) for r in results]
+    latency_path = _save_grouped_bar_chart(
+        output_dir / "benchmark_latency.png",
+        labels,
+        before_ms,
+        after_ms,
+        [f"{b:.2f} -> {a:.2f} ms ({r.speedup:.1f}x)" for b, a, r in zip(before_ms, after_ms, results, strict=True)],
+        xlabel="Median Execution Time (ms, log scale)",
+        title="Query Execution Latency: Before vs After Optimization",
+        xlim_mult=8.0,
+    )
 
-    ax.barh(y + height / 2, before_ms, height, label="Before", color=_BEFORE_COLOR)
-    ax.barh(y - height / 2, after_ms, height, label="After", color=_AFTER_COLOR)
-    ax.set_xscale("log")
-    ax.set_yticks(y, labels)
-    ax.invert_yaxis()
-    ax.set_xlabel("Median Execution Time (ms, log scale)")
-    ax.set_title("Query Execution Latency: Before vs After Optimization")
-    ax.grid(axis="x", linestyle="--", alpha=0.35)
-    ax.legend(loc="lower right")
-    for i, (b, a, r) in enumerate(zip(before_ms, after_ms, results, strict=True)):
-        ax.text(max(b, a) * 1.12, i, f"{b:.2f} -> {a:.2f} ms ({r.speedup:.1f}x)", va="center", fontsize=8)
-    ax.set_xlim(right=max(before_ms + after_ms) * 8.0)
-    fig.tight_layout()
-    latency_path = output_dir / "benchmark_latency.png"
-    fig.savefig(latency_path, dpi=150)
-    plt.close(fig)
+    buf_before = [float(max(r.buffers_before, 1)) for r in results]
+    buf_after = [float(max(r.buffers_after, 1)) for r in results]
+    buffers_path = _save_grouped_bar_chart(
+        output_dir / "benchmark_buffers.png",
+        labels,
+        buf_before,
+        buf_after,
+        [f"{int(b):,} -> {int(a):,}" for b, a in zip(buf_before, buf_after, strict=True)],
+        xlabel="Shared Buffers Accessed (blocks, log scale)",
+        title="Buffer I/O Footprint: Before vs After Optimization",
+        xlim_mult=6.0,
+    )
 
-    # 2. Shared Buffer Blocks Read + Hit (log scale)
-    fig, ax = plt.subplots(figsize=(11, fig_h))
-    buf_before = [max(r.buffers_before, 1) for r in results]
-    buf_after = [max(r.buffers_after, 1) for r in results]
-
-    ax.barh(y + height / 2, buf_before, height, label="Before", color=_BEFORE_COLOR)
-    ax.barh(y - height / 2, buf_after, height, label="After", color=_AFTER_COLOR)
-    ax.set_xscale("log")
-    ax.set_yticks(y, labels)
-    ax.invert_yaxis()
-    ax.set_xlabel("Shared Buffers Accessed (blocks, log scale)")
-    ax.set_title("Buffer I/O Footprint: Before vs After Optimization")
-    ax.grid(axis="x", linestyle="--", alpha=0.35)
-    ax.legend(loc="lower right")
-    for i, (b, a) in enumerate(zip(buf_before, buf_after, strict=True)):
-        ax.text(max(b, a) * 1.12, i, f"{b:,} -> {a:,}", va="center", fontsize=8)
-    ax.set_xlim(right=max(buf_before + buf_after) * 6.0)
-    fig.tight_layout()
-    buffers_path = output_dir / "benchmark_buffers.png"
-    fig.savefig(buffers_path, dpi=150)
-    plt.close(fig)
-
-    # 3. Speedup Factor
+    # Speedup Factor
     fig, ax = plt.subplots(figsize=(10, fig_h))
     speedups = [max(r.speedup, 0.1) for r in results]
     colors = [_AFTER_COLOR if s >= 1.5 else _BEFORE_COLOR for s in speedups]

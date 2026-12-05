@@ -7,11 +7,13 @@ from pathlib import Path
 
 from pgopt.benchmark.charts import generate_benchmark_charts
 from pgopt.benchmark.runner import (
+    _filter_drop_ddls,
     _make_temp_index_ddl,
+    _percentile,
     export_results_json,
     export_results_markdown,
 )
-from pgopt.models import BenchmarkResult, ExecutionPlan, PlanNode, RunMetrics
+from pgopt.models import BenchmarkResult, ExecutionPlan, Finding, PlanNode, RunMetrics
 
 
 def _sample_result(scenario_id: str, before_ms: float, after_ms: float) -> BenchmarkResult:
@@ -63,3 +65,19 @@ def test_exports_and_chart_generation(tmp_path: Path) -> None:
     assert len(charts) == 3
     for chart in charts:
         assert chart.exists() and chart.stat().st_size > 1000
+
+
+def test_percentile_nearest_rank() -> None:
+    assert _percentile([1.0, 2.0, 10.0], 0.95) == 10.0
+    assert _percentile([1.0, 2.0, 3.0, 4.0, 5.0], 0.95) == 5.0
+    assert _percentile([float(i) for i in range(1, 21)], 0.95) == 19.0
+
+
+def test_filter_drop_ddls_matches_exact_active_index_name() -> None:
+    findings = [
+        Finding("REDUNDANT_INDEX", "medium", "Redundant", "dup", suggestion="DROP INDEX CONCURRENTLY IF EXISTS idx_sales_date;"),
+        Finding("REDUNDANT_INDEX", "medium", "Redundant", "dup", suggestion="DROP INDEX CONCURRENTLY IF EXISTS idx_sales_date_extra;"),
+        Finding("UNINDEXED_FOREIGN_KEY", "medium", "Missing FK", "fk", suggestion="CREATE INDEX CONCURRENTLY idx_fk ON sales (vehicle_id);"),
+    ]
+    ddls = _filter_drop_ddls(findings, {"idx_sales_date"})
+    assert ddls == ["DROP INDEX CONCURRENTLY IF EXISTS idx_sales_date_extra;"]

@@ -7,8 +7,10 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Any
 
+import psycopg
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.syntax import Syntax
 from rich.table import Table
@@ -177,7 +179,11 @@ def _render_analysis_terminal(report: AnalysisReport) -> None:
 
 def _analysis_to_markdown(report: AnalysisReport) -> str:
     lines = ["# pgopt Query Analysis", ""]
-    exec_ms = f"{report.plan.execution_time_ms:.2f} ms" if report.plan.execution_time_ms else "n/a"
+    exec_ms = (
+        f"{report.plan.execution_time_ms:.2f} ms"
+        if report.plan.execution_time_ms is not None
+        else "n/a"
+    )
     lines.append(
         f"- **Execution**: {exec_ms} | **Cost**: {report.plan.total_cost:.2f} | "
         f"**HypoPG**: {'ON' if report.hypopg_used else 'OFF'}"
@@ -238,8 +244,12 @@ def seed(
         raise typer.Exit(code=2)
 
     preset_name: ScalePreset = normalized_scale  # type: ignore[assignment]
-    with console.status(f"Seeding PostgreSQL automotive dataset (scale={preset_name})..."):
-        stats = seed_database(scale=preset_name, dsn=dsn)
+    try:
+        with console.status(f"Seeding PostgreSQL automotive dataset (scale={preset_name})..."):
+            stats = seed_database(scale=preset_name, dsn=dsn)
+    except (psycopg.Error, ValueError, RuntimeError, OSError) as exc:
+        console.print(f"[red]Error: {escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from exc
 
     table = Table(title=f"Automotive Benchmark Seed ({stats.scale})")
     table.add_column("Table", style="cyan")
@@ -274,13 +284,17 @@ def analyze(
         console.print(f"[red]Invalid format '{output_format}'.[/red]")
         raise typer.Exit(code=2)
 
-    if fmt == "terminal":
-        with console.status("Running EXPLAIN ANALYZE and validating candidates..."):
+    try:
+        if fmt == "terminal":
+            with console.status("Running EXPLAIN ANALYZE and validating candidates..."):
+                report = analyze_query(query_sql, dsn=dsn, use_hypopg=not no_hypopg)
+            _render_analysis_terminal(report)
+        else:
             report = analyze_query(query_sql, dsn=dsn, use_hypopg=not no_hypopg)
-        _render_analysis_terminal(report)
-    else:
-        report = analyze_query(query_sql, dsn=dsn, use_hypopg=not no_hypopg)
-        typer.echo(_analysis_to_json(report) if fmt == "json" else _analysis_to_markdown(report))
+            typer.echo(_analysis_to_json(report) if fmt == "json" else _analysis_to_markdown(report))
+    except (psycopg.Error, ValueError, RuntimeError, OSError) as exc:
+        console.print(f"[red]Error: {escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from exc
 
 
 @app.command()
@@ -309,16 +323,22 @@ def benchmark(
 ) -> None:
     """Run real Before/After optimization benchmarks with semantic equivalence checks."""
     results: list[BenchmarkResult]
-    if all_scenarios:
-        with console.status(f"Benchmarking all 12 scenarios (runs={runs}, warmup={warmup})..."):
-            results = benchmark_all_scenarios(dsn=dsn, runs=runs, warmup=warmup)
-    else:
-        query_sql, sid = _resolve_sql(sql, file, scenario)
-        with console.status("Running Before/After benchmark..."):
-            if sid is not None:
-                results = [benchmark_scenario(get_scenario(sid), dsn=dsn, runs=runs, warmup=warmup)]
-            else:
-                results = [benchmark_query(query_sql, dsn=dsn, runs=runs, warmup=warmup)]
+    try:
+        if all_scenarios:
+            with console.status(f"Benchmarking all 12 scenarios (runs={runs}, warmup={warmup})..."):
+                results = benchmark_all_scenarios(dsn=dsn, runs=runs, warmup=warmup)
+        else:
+            query_sql, sid = _resolve_sql(sql, file, scenario)
+            with console.status("Running Before/After benchmark..."):
+                if sid is not None:
+                    results = [
+                        benchmark_scenario(get_scenario(sid), dsn=dsn, runs=runs, warmup=warmup)
+                    ]
+                else:
+                    results = [benchmark_query(query_sql, dsn=dsn, runs=runs, warmup=warmup)]
+    except (psycopg.Error, ValueError, RuntimeError, OSError) as exc:
+        console.print(f"[red]Error: {escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from exc
 
     table = Table(title="Before / After Optimization Benchmark", show_lines=True)
     table.add_column("ID", style="cyan")
@@ -365,8 +385,12 @@ def audit_indexes_cmd(
         console.print(f"[red]Invalid format '{output_format}'.[/red]")
         raise typer.Exit(code=2)
 
-    with connect(dsn) as conn:
-        findings: list[Finding] = audit_indexes(conn, schema=schema)
+    try:
+        with connect(dsn) as conn:
+            findings: list[Finding] = audit_indexes(conn, schema=schema)
+    except (psycopg.Error, ValueError, RuntimeError, OSError) as exc:
+        console.print(f"[red]Error: {escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from exc
 
     if fmt == "json":
         typer.echo(json.dumps([asdict(f) for f in findings], indent=2))

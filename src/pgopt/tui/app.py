@@ -6,6 +6,7 @@ import re
 from typing import ClassVar
 
 import psycopg
+from rich.markup import escape
 from rich.style import Style
 from rich.syntax import Syntax
 from textual import work
@@ -43,24 +44,6 @@ PGOPT_EDITOR_THEME = TextAreaTheme(
     cursor_line_gutter_style=Style(color="#38bdf8", bgcolor="#131c2e", bold=True),
     bracket_matching_style=Style(color="#38bdf8", bgcolor="#1e3a5f", bold=True),
     selection_style=Style(bgcolor="#1e3a5f"),
-    syntax_styles={
-        "keyword": Style(color="#c084fc", bold=True),
-        "keyword.operator": Style(color="#c084fc", bold=True),
-        "conditional": Style(color="#c084fc", bold=True),
-        "operator": Style(color="#94a3b8"),
-        "string": Style(color="#34d399"),
-        "number": Style(color="#fbbf24"),
-        "float": Style(color="#fbbf24"),
-        "comment": Style(color="#64748b", italic=True),
-        "function": Style(color="#38bdf8"),
-        "function.call": Style(color="#38bdf8"),
-        "type": Style(color="#38bdf8"),
-        "type.builtin": Style(color="#38bdf8"),
-        "boolean": Style(color="#fb923c"),
-        "constant.builtin": Style(color="#fb923c"),
-        "punctuation.bracket": Style(color="#94a3b8"),
-        "punctuation.delimiter": Style(color="#94a3b8"),
-    },
 )
 
 _CLAUSE_RE = re.compile(
@@ -103,6 +86,17 @@ def _sev_badge(severity: str) -> str:
     return f"[bold {color}]{sev}[/]"
 
 
+def _sql_block(sql: str) -> Syntax:
+    return Syntax(
+        sql,
+        "sql",
+        theme="one-dark",
+        background_color="#111827",
+        word_wrap=True,
+        padding=(0, 1),
+    )
+
+
 def _short_audit_action(finding: Finding) -> str:
     """Summarize audit DDL into a compact column-friendly action label."""
     s = (finding.suggestion or "").strip()
@@ -132,8 +126,8 @@ class PgOptApp(App[None]):
         self.dsn = dsn
         self.initial_scenario = initial_scenario or "S02"
         self.active_scenario_id: str | None = self.initial_scenario
-        self._suppress_select_event = False
         self._last_plan_total_ms: float = 0.001
+        self._busy = False
 
     def compose(self) -> ComposeResult:
         scenario = get_scenario(self.initial_scenario)
@@ -277,11 +271,11 @@ class PgOptApp(App[None]):
                 f"[#334155]·[/]  [#64748b]:{port}[/]"
             )
         except (psycopg.Error, OSError) as exc:
-            badge = f"[#fb7185]● Disconnected: {_truncate(str(exc), 40)}[/]"
+            badge = f"[#fb7185]● Disconnected: {escape(_truncate(str(exc), 40))}[/]"
         self.call_from_thread(self.query_one("#status-badge", Static).update, badge)
 
     def on_select_changed(self, event: Select.Changed) -> None:
-        if self._suppress_select_event or event.value == Select.BLANK:
+        if event.value == Select.BLANK:
             return
         sc = get_scenario(str(event.value))
         self.active_scenario_id = sc.id
@@ -301,44 +295,67 @@ class PgOptApp(App[None]):
         elif event.button.id == "btn-audit":
             self.action_audit()
 
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+
     def action_analyze(self) -> None:
+        if self._busy:
+            self.query_one("#activity-status", Static).update(
+                "[#fbbf24]Operation in progress — please wait.[/]"
+            )
+            return
         sql = self.query_one("#sql-editor", TextArea).text.strip()
         if not sql:
             self.query_one("#activity-status", Static).update("[#fb7185]Editor is empty.[/]")
             return
+        self._busy = True
         self.query_one("#activity-status", Static).update(
             "[#38bdf8]Analyzing execution plan & HypoPG candidates…[/]"
         )
         self._run_analyze_worker(sql)
 
     def action_benchmark(self) -> None:
+        if self._busy:
+            self.query_one("#activity-status", Static).update(
+                "[#fbbf24]Operation in progress — please wait.[/]"
+            )
+            return
         sql = self.query_one("#sql-editor", TextArea).text.strip()
         if not sql:
             self.query_one("#activity-status", Static).update("[#fb7185]Editor is empty.[/]")
             return
+        self._busy = True
         self.query_one("#activity-status", Static).update(
             "[#34d399]Running Before/After benchmark (1 warmup + 3 runs)…[/]"
         )
         self._run_benchmark_worker(sql)
 
     def action_audit(self) -> None:
+        if self._busy:
+            self.query_one("#activity-status", Static).update(
+                "[#fbbf24]Operation in progress — please wait.[/]"
+            )
+            return
+        self._busy = True
         self.query_one("#activity-status", Static).update(
             "[#38bdf8]Auditing PostgreSQL catalog indexes…[/]"
         )
         self._run_audit_worker()
 
-    @work(thread=True, exclusive=True)
+    @work(thread=True)
     def _run_analyze_worker(self, sql: str) -> None:
         try:
             report = analyze_query(sql, dsn=self.dsn, use_hypopg=True)
             self.call_from_thread(self._apply_analysis, report)
-        except (psycopg.Error, ValueError, RuntimeError) as exc:
+        except (psycopg.Error, ValueError, RuntimeError, OSError) as exc:
             self.call_from_thread(
                 self.query_one("#activity-status", Static).update,
-                f"[#fb7185]Analyze failed: {exc}[/]",
+                f"[#fb7185]Analyze failed: {escape(str(exc))}[/]",
             )
+        finally:
+            self.call_from_thread(self._set_busy, False)
 
-    @work(thread=True, exclusive=True)
+    @work(thread=True)
     def _run_benchmark_worker(self, sql: str) -> None:
         try:
             norm_sql = " ".join(sql.split())
@@ -353,23 +370,27 @@ class PgOptApp(App[None]):
             else:
                 result = benchmark_query(sql, dsn=self.dsn, runs=3, warmup=1)
             self.call_from_thread(self._apply_benchmark, result)
-        except (psycopg.Error, ValueError, RuntimeError) as exc:
+        except (psycopg.Error, ValueError, RuntimeError, OSError) as exc:
             self.call_from_thread(
                 self.query_one("#activity-status", Static).update,
-                f"[#fb7185]Benchmark failed: {exc}[/]",
+                f"[#fb7185]Benchmark failed: {escape(str(exc))}[/]",
             )
+        finally:
+            self.call_from_thread(self._set_busy, False)
 
-    @work(thread=True, exclusive=True)
+    @work(thread=True)
     def _run_audit_worker(self) -> None:
         try:
             with connect(self.dsn) as conn:
                 findings = audit_indexes(conn)
             self.call_from_thread(self._apply_audit, findings)
-        except (psycopg.Error, ValueError, RuntimeError) as exc:
+        except (psycopg.Error, ValueError, RuntimeError, OSError) as exc:
             self.call_from_thread(
                 self.query_one("#activity-status", Static).update,
-                f"[#fb7185]Audit failed: {exc}[/]",
+                f"[#fb7185]Audit failed: {escape(str(exc))}[/]",
             )
+        finally:
+            self.call_from_thread(self._set_busy, False)
 
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted[PlanNode | None]) -> None:
         if event.node.data is not None:
@@ -379,12 +400,12 @@ class PgOptApp(App[None]):
         share = (node.exclusive_time_ms / self._last_plan_total_ms) * 100.0
         q_err = node.q_error
         q_color = "#fb7185" if q_err >= 10.0 else ("#fbbf24" if q_err >= 3.0 else "#34d399")
-        target = f" on [bold #f8fafc]{node.relation_name}[/]" if node.relation_name else ""
-        idx = f" via [#38bdf8]{node.index_name}[/]" if node.index_name else ""
+        target = f" on [bold #f8fafc]{escape(node.relation_name)}[/]" if node.relation_name else ""
+        idx = f" via [#38bdf8]{escape(node.index_name)}[/]" if node.index_name else ""
 
         lines = [
             (
-                f"[bold #38bdf8]{node.node_type}[/]{target}{idx}  "
+                f"[bold #38bdf8]{escape(node.node_type)}[/]{target}{idx}  "
                 f"[#475569]·[/]  Q-Error: [bold {q_color}]{q_err:.1f}x[/]  "
                 f"[#475569]·[/]  Self share: [bold]{share:.1f}%[/]"
             ),
@@ -397,13 +418,13 @@ class PgOptApp(App[None]):
         ]
         details: list[str] = []
         if node.index_cond:
-            details.append(f"[#34d399]Index Cond:[/] {_truncate(node.index_cond, 62)}")
+            details.append(f"[#34d399]Index Cond:[/] {escape(_truncate(node.index_cond, 62))}")
         if node.filter:
-            details.append(f"[#fbbf24]Filter:[/] {_truncate(node.filter, 62)}")
+            details.append(f"[#fbbf24]Filter:[/] {escape(_truncate(node.filter, 62))}")
         if node.hash_cond:
-            details.append(f"[#c084fc]Hash Cond:[/] {_truncate(node.hash_cond, 62)}")
+            details.append(f"[#c084fc]Hash Cond:[/] {escape(_truncate(node.hash_cond, 62))}")
         if node.sort_key:
-            details.append(f"[#38bdf8]Sort Key:[/] {_truncate(', '.join(node.sort_key), 50)}")
+            details.append(f"[#38bdf8]Sort Key:[/] {escape(_truncate(', '.join(node.sort_key), 50))}")
         if node.rows_removed_by_filter:
             details.append(f"[#fb7185]Rows Removed:[/] {node.rows_removed_by_filter:,}")
 
@@ -427,10 +448,10 @@ class PgOptApp(App[None]):
             color = "#fb7185" if share >= 40.0 else ("#fbbf24" if share >= 15.0 else "#34d399")
             filled = max(1, min(6, round(share / 100.0 * 6))) if share > 1.0 else 0
             bar = "█" * filled + "░" * (6 - filled)
-            target = f" [#94a3b8]on[/] [bold #f8fafc]{node.relation_name}[/]" if node.relation_name else ""
-            idx = f" [#38bdf8]({node.index_name})[/]" if node.index_name else ""
+            target = f" [#94a3b8]on[/] [bold #f8fafc]{escape(node.relation_name)}[/]" if node.relation_name else ""
+            idx = f" [#38bdf8]({escape(node.index_name)})[/]" if node.index_name else ""
             return (
-                f"[{color}]{bar}[/] [bold #f8fafc]{node.node_type}[/]{target}{idx}  "
+                f"[{color}]{bar}[/] [bold #f8fafc]{escape(node.node_type)}[/]{target}{idx}  "
                 f"[{color}]{node.exclusive_time_ms:.1f}ms ({share:.0f}%)[/]  "
                 f"[#64748b]rows {_compact_num(node.total_actual_rows)}/{_compact_num(node.plan_rows)}[/]"
             )
@@ -459,7 +480,7 @@ class PgOptApp(App[None]):
 
     def _apply_analysis(self, report: AnalysisReport) -> None:
         plan = report.plan
-        exec_ms = f"{plan.execution_time_ms:.2f} ms" if plan.execution_time_ms else "n/a"
+        exec_ms = f"{plan.execution_time_ms:.2f} ms" if plan.execution_time_ms is not None else "n/a"
         exec_color = (
             "#fb7185"
             if (plan.execution_time_ms or 0.0) >= 50.0
@@ -488,28 +509,22 @@ class PgOptApp(App[None]):
         if report.findings:
             log.write("[bold #38bdf8]▸ DIAGNOSTIC FINDINGS[/]")
             for f in report.findings:
-                log.write(f"  {_sev_badge(f.severity)}  [bold #f8fafc]{f.rule_id}[/]  [#94a3b8]{f.message}[/]")
+                log.write(
+                    f"  {_sev_badge(f.severity)}  [bold #f8fafc]{escape(f.rule_id)}[/]  "
+                    f"[#94a3b8]{escape(f.message)}[/]"
+                )
             log.write("")
 
         if report.rewrites or report.optimized_sql:
             log.write("[bold #fbbf24]▸ SQL REWRITES[/]")
             for rw in report.rewrites:
-                log.write(f"  [bold #f8fafc]{rw.title}[/]  [#64748b]({rw.rule_id})[/]")
-                log.write(f"  [#94a3b8]{rw.rationale}[/]")
+                log.write(f"  [bold #f8fafc]{escape(rw.title)}[/]  [#64748b]({escape(rw.rule_id)})[/]")
+                log.write(f"  [#94a3b8]{escape(rw.rationale)}[/]")
                 if rw.caveat:
-                    log.write(f"  [#fbbf24]Note: {rw.caveat}[/]")
+                    log.write(f"  [#fbbf24]Note: {escape(rw.caveat)}[/]")
             if report.optimized_sql:
                 log.write("")
-                log.write(
-                    Syntax(
-                        _format_sql_display(report.optimized_sql),
-                        "sql",
-                        theme="one-dark",
-                        background_color="#111827",
-                        word_wrap=True,
-                        padding=(0, 1),
-                    )
-                )
+                log.write(_sql_block(_format_sql_display(report.optimized_sql)))
             log.write("")
 
         if report.index_recommendations:
@@ -520,17 +535,11 @@ class PgOptApp(App[None]):
                     if rec.hypopg_validated
                     else "[#64748b]Unverified[/]"
                 )
-                log.write(f"  [bold #38bdf8]{rec.table}[/]  {badge}  [#94a3b8]{rec.rationale}[/]")
                 log.write(
-                    Syntax(
-                        rec.concurrent_ddl,
-                        "sql",
-                        theme="one-dark",
-                        background_color="#111827",
-                        word_wrap=True,
-                        padding=(0, 1),
-                    )
+                    f"  [bold #38bdf8]{escape(rec.table)}[/]  {badge}  "
+                    f"[#94a3b8]{escape(rec.rationale)}[/]"
                 )
+                log.write(_sql_block(rec.concurrent_ddl))
 
         if not (report.findings or report.rewrites or report.index_recommendations):
             log.write("[bold #34d399]✓ No critical issues or index recommendations for this query.[/]")
@@ -595,24 +604,15 @@ class PgOptApp(App[None]):
         log.write("[bold #c084fc]▸ APPLIED ACTIONS[/]")
         if res.applied_actions:
             for action in res.applied_actions:
-                log.write(f"  [#34d399]•[/] [#e2e8f0]{action}[/]")
+                log.write(f"  [#34d399]•[/] [#e2e8f0]{escape(action)}[/]")
         else:
             log.write("  [#64748b]• None (baseline plan kept)[/]")
-        log.write(f"  [#64748b]Equivalence: {res.equivalence_note}[/]")
+        log.write(f"  [#64748b]Equivalence: {escape(res.equivalence_note)}[/]")
 
         if res.optimized_sql != res.original_sql:
             log.write("")
             log.write("[bold #34d399]▸ OPTIMIZED SQL EXECUTED[/]")
-            log.write(
-                Syntax(
-                    _format_sql_display(res.optimized_sql),
-                    "sql",
-                    theme="one-dark",
-                    background_color="#111827",
-                    word_wrap=True,
-                    padding=(0, 1),
-                )
-            )
+            log.write(_sql_block(_format_sql_display(res.optimized_sql)))
 
         log.scroll_home(animate=False)
         self.query_one("#tabs", TabbedContent).active = "tab-bench"
@@ -653,19 +653,13 @@ class PgOptApp(App[None]):
             ddl_lines = [f.suggestion for f in findings if f.suggestion]
             if ddl_lines:
                 log.write("[bold #38bdf8]▸ SUGGESTED PRODUCTION DDL[/]")
-                log.write(
-                    Syntax(
-                        "\n".join(ddl_lines),
-                        "sql",
-                        theme="one-dark",
-                        background_color="#111827",
-                        word_wrap=True,
-                        padding=(0, 1),
-                    )
-                )
+                log.write(_sql_block("\n".join(ddl_lines)))
             log.write("")
             for f in findings:
-                log.write(f"{_sev_badge(f.severity)}  [bold #f8fafc]{f.table or 'schema'}[/] [#94a3b8]{f.message}[/]")
+                log.write(
+                    f"{_sev_badge(f.severity)}  [bold #f8fafc]{escape(f.table or 'schema')}[/] "
+                    f"[#94a3b8]{escape(f.message)}[/]"
+                )
         else:
             log.write("[#34d399]✓ No redundant, unused, or unindexed FK issues found.[/]")
 

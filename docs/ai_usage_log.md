@@ -54,6 +54,7 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
    - Implémentation des commandes `analyze`, `benchmark`, `audit-indexes` et `tui`, plus `PgOptApp` (Textual) avec éditeur SQL coloré, arbre de plan, recommandations, onglet Avant/Après et audit d'index.
    - Raffinement de `CARDINALITY_MISESTIMATION` pour ignorer les nœuds plafonnés (`Limit`, `Gather Merge`, `Sort`) après inspection visuelle des captures d'écran.
    - Refonte visuelle de l'interface TUI (*Obsidian Studio*) suite aux retours de l'étudiant : suppression du header générique, barre supérieure personnalisée (`PG 16 · HypoPG ON · :5433`), thème éditeur SQL dédié, boutons plats compacts, cartes KPI multi-vues, barres Unicode de points chauds, inspecteur dynamique de nœud (`Node Inspector`), comparaison graphique Avant/Après et captures/vidéo actualisées.
+   - Passe de revue qualité (`/ponytail-review`) sur les phases 4–5 : correction du calcul de rang P95, support des commentaires `--` en fin de requête lors de l'empreinte MD5, échappement des identifiants PostgreSQL et du balisage Rich dans le TUI, verrou d'exécution concurrente des workers DB, gestion d'erreurs CLI propre et factorisation des graphiques/blocs SQL.
    - Validation complète via tests CLI/TUI asynchrones, `ruff check` et génération des captures (`docs/media/`) et vidéo de démonstration.
 
 ## 5. Références documentaires

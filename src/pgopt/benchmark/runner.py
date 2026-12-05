@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import statistics
 from dataclasses import asdict
@@ -11,13 +12,14 @@ from typing import Any
 
 import psycopg
 import sqlglot
+from psycopg import sql as pg_sql
 from sqlglot import exp
 
 from pgopt.analyzer import analyze_query
 from pgopt.catalog.inspector import audit_indexes
 from pgopt.dataset.scenarios import SCENARIOS, Scenario
 from pgopt.db import _validate_single_statement, connect, explain_query
-from pgopt.models import BenchmarkResult, ExecutionPlan, RunMetrics
+from pgopt.models import BenchmarkResult, ExecutionPlan, Finding, RunMetrics
 from pgopt.plan.parser import parse_explain_json
 
 _SCAN_JOIN_TYPES = (
@@ -56,12 +58,12 @@ def _result_fingerprint(conn: psycopg.Connection, sql: str, *, ordered: bool) ->
     if ordered:
         fp_sql = (
             "SELECT count(*), COALESCE(md5(string_agg(h, '' ORDER BY rn)), 'empty') "
-            f"FROM (SELECT row_number() OVER () AS rn, md5(t::text) AS h FROM ({stmt}) AS t) AS s;"
+            f"FROM (SELECT row_number() OVER () AS rn, md5(t::text) AS h FROM (\n{stmt}\n) AS t) AS s;"
         )
     else:
         fp_sql = (
             "SELECT count(*), COALESCE(md5(string_agg(h, '' ORDER BY h)), 'empty') "
-            f"FROM (SELECT md5(t::text) AS h FROM ({stmt}) AS t) AS s;"
+            f"FROM (SELECT md5(t::text) AS h FROM (\n{stmt}\n) AS t) AS s;"
         )
 
     try:
@@ -74,6 +76,12 @@ def _result_fingerprint(conn: psycopg.Connection, sql: str, *, ordered: bool) ->
         conn.rollback()
 
     return (int(row[0]), str(row[1])) if row else (0, "empty")
+
+
+def _percentile(sorted_values: list[float], pct: float) -> float:
+    """Return the nearest-rank percentile from a non-empty sorted list."""
+    idx = max(0, min(len(sorted_values) - 1, math.ceil(pct * len(sorted_values)) - 1))
+    return sorted_values[idx]
 
 
 def _measure_query(
@@ -97,7 +105,6 @@ def _measure_query(
 
     median_ms = statistics.median(times)
     sorted_times = sorted(times)
-    p95_idx = min(len(sorted_times) - 1, int(0.95 * (len(sorted_times) - 1)))
     rep_plan = min(
         plans,
         key=lambda p: abs((p.execution_time_ms or 0.0) - median_ms),
@@ -106,7 +113,7 @@ def _measure_query(
     row_count, fp_hash = _result_fingerprint(conn, sql, ordered=ordered)
     metrics = RunMetrics(
         median_ms=round(median_ms, 3),
-        p95_ms=round(sorted_times[p95_idx], 3),
+        p95_ms=round(_percentile(sorted_times, 0.95), 3),
         min_ms=round(sorted_times[0], 3),
         total_cost=round(rep_plan.total_cost, 2),
         shared_hit_blocks=rep_plan.total_shared_hit_blocks,
@@ -237,7 +244,7 @@ def benchmark_query(
 
                 analyze_targets = sorted(set(seen_tables) | set(stale_tables))
                 for tbl in analyze_targets:
-                    cur.execute(f"ANALYZE {tbl};")
+                    cur.execute(pg_sql.SQL("ANALYZE {};").format(pg_sql.Identifier(tbl)))
                 for tbl in stale_tables:
                     applied_actions.append(f"ANALYZE {tbl};")
 
@@ -248,7 +255,9 @@ def benchmark_query(
         finally:
             with admin_conn.cursor() as cur:
                 for t_name in temp_names:
-                    cur.execute(f"DROP INDEX IF EXISTS {t_name};")
+                    cur.execute(
+                        pg_sql.SQL("DROP INDEX IF EXISTS {};").format(pg_sql.Identifier(t_name))
+                    )
 
     return _build_benchmark_result(
         scenario_id=scenario_id,
@@ -264,6 +273,18 @@ def benchmark_query(
         after_plan=after_plan,
         after_hash=after_hash,
     )
+
+
+def _filter_drop_ddls(findings: list[Finding], active_indexes: set[str]) -> list[str]:
+    """Return DROP DDLs for redundant/unused indexes while protecting active plan indexes."""
+    ddls: list[str] = []
+    for f in findings:
+        if f.rule_id not in ("REDUNDANT_INDEX", "UNUSED_INDEX") or not f.suggestion:
+            continue
+        target_name = f.suggestion.split()[-1].rstrip(";")
+        if target_name not in active_indexes:
+            ddls.append(f.suggestion)
+    return ddls
 
 
 def _benchmark_index_audit_scenario(
@@ -285,13 +306,7 @@ def _benchmark_index_audit_scenario(
         findings = audit_indexes(ro_conn)
 
     active_indexes = {n.index_name for n in before_plan.root.walk() if n.index_name}
-    drop_ddls = [
-        f.suggestion
-        for f in findings
-        if f.rule_id in ("REDUNDANT_INDEX", "UNUSED_INDEX")
-        and f.suggestion
-        and not any(active_name in f.suggestion for active_name in active_indexes)
-    ]
+    drop_ddls = _filter_drop_ddls(findings, active_indexes)
     with connect(dsn, autocommit=True) as admin_conn, admin_conn.cursor() as cur:
         for ddl in drop_ddls:
             # Drop synchronously without CONCURRENTLY inside controlled benchmark cleanup.

@@ -24,6 +24,11 @@ def test_cli_analyze_json_and_markdown() -> None:
     assert res_md.exit_code == 0, res_md.output
     assert "NON_SARGABLE_DATE_EXTRACT" in res_md.output
 
+    res_err = runner.invoke(app, ["analyze", "SELECT 1; SELECT 2;"])
+    assert res_err.exit_code == 1
+    assert "Error:" in res_err.output
+    assert "Traceback" not in res_err.output
+
 
 def test_cli_audit_and_benchmark() -> None:
     runner = CliRunner()
