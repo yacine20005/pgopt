@@ -109,9 +109,10 @@ def analyze_plan(
                     )
                 )
 
-        # 3. Severe cardinality misestimation (stale statistics or correlated predicates)
+        # 3. Severe cardinality misestimation on scan/join nodes (skip Limit/Sort/Gather wrappers)
         if (
             plan.analyzed
+            and node.node_type not in ("Limit", "Gather", "Gather Merge", "Sort")
             and node.actual_rows is not None
             and node.q_error >= q_error_threshold
             and max(node.plan_rows, node.actual_rows) >= 500

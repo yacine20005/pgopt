@@ -14,6 +14,7 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 - **Phase 2 (Cœur `EXPLAIN` & Inspecteur de catalogue)** : modèles de domaine (`models.py`, refactorisés en Pydantic v2), exécution sécurisée `READ ONLY`/`ROLLBACK` (`db.py`), parseur `EXPLAIN JSON` (`plan/parser.py`), règles heuristiques d'analyse de plan (`plan/rules.py`) et inspecteur/auditeur du catalogue PostgreSQL (`catalog/inspector.py`).
 - **Phase 3 (Analyseur AST `sqlglot`, `Index Advisor`, `HypoPG` & orchestrateur)** : extracteur AST (`sql_analysis/extractor.py`), réécritures déterministes (`sql_analysis/rewriter.py`), conseiller d'index (`catalog/index_advisor.py`), validation hypothétique `HypoPG` (`catalog/hypopg.py`) et orchestrateur unifié (`analyzer.py`).
 - **Phase 4 (Moteur de benchmark Avant/Après & graphiques)** : runner reproductible (`benchmark/runner.py`) avec vérification d'équivalence sémantique par empreinte MD5 + nettoyage automatique des index temporaires, et génération de graphiques Matplotlib (`benchmark/charts.py`).
+- **Phase 5 (CLI `Rich`, TUI `Textual` & documentation `README.md`)** : commandes CLI complètes (`analyze`, `benchmark`, `audit-indexes`, `tui`), interface interactive Textual (`tui/app.py`, `tui/styles.tcss`), captures/vidéo de démonstration et rédaction du `README.md`.
 
 ## 3. Nature de l'utilisation
 - Audit structuré des supports de cours du semestre (`BDD/`) et analyse des exigences du sujet n°9.
@@ -49,6 +50,10 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 7. *Exécution Phase 4 (Benchmark complet `medium`)* :
    - Exécution réelle des 12 scénarios (`S01`–`S12`, 5 runs + 1 warmup) sur 1 030 255 lignes : équivalence sémantique `OK` sur 12/12, jusqu'à **471x** d'accélération (S03), **434x** (S02), **114x** (S06), **107x** (S04), **57x** (S07), **26x** (S01), **13x** (S08 `pg_trgm`), **9,9x** (S09), **2,6x** (S10), **1,27x** (S05), et zéro index temporaire résiduel.
    - Génération des figures dans `report/figures/` et validation de 47 tests (`pytest`) en 7,47 s.
+8. *Exécution Phase 5 (CLI, TUI & médias de démonstration)* :
+   - Implémentation des commandes `analyze`, `benchmark`, `audit-indexes` et `tui`, plus `PgOptApp` (Textual) avec éditeur SQL coloré, arbre de plan, recommandations, onglet Avant/Après et audit d'index.
+   - Raffinement de `CARDINALITY_MISESTIMATION` pour ignorer les nœuds plafonnés (`Limit`, `Gather Merge`, `Sort`) après inspection visuelle des captures d'écran.
+   - Validation complète via tests CLI/TUI asynchrones, `ruff check` et génération des captures (`docs/media/`) et vidéo de démonstration.
 
 ## 5. Références documentaires
 - Boubaker Daachi, *Projets en bases de données avancées — Sujet n°9*, Université Paris 8, UFR MITSIC, Master 1 Informatique (2026/2027).
