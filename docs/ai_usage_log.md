@@ -29,7 +29,7 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 4. *Exécution Phase 1* :
    - Convention linguistique demandée par l'étudiant : code, commentaires, docstrings, CLI et README en anglais ; livrables académiques (rapport LaTeX, Beamer, documentation d'architecture, journal IA) en français.
    - Démarrage autonome de Docker Desktop déjà présent sur le poste (`open -g -a Docker`) et choix du port hôte `5433` pour cohabiter sans conflit avec le serveur PostgreSQL 18 natif sur `5432`.
-   - Construction du conteneur PostgreSQL 16.16 (`hypopg 1.4.5`, `pg_trgm 1.6`, `pg_stat_statements 1.10`) et validation du peuplement `medium` (1 030 255 lignes en 6,10 s).
+   - Migration vers un runtime Docker 100 % CLI (`colima 0.10.3` + `lima 2.3.0` via Homebrew) pour piloter PostgreSQL 16.16 (`hypopg 1.4.5`, `pg_trgm 1.6`, `pg_stat_statements 1.10`) sans lancer l'interface graphique Docker Desktop, puis validation du peuplement `medium` (1 030 255 lignes en 5,89 s).
 
 ## 5. Références documentaires
 - Boubaker Daachi, *Projets en bases de données avancées — Sujet n°9*, Université Paris 8, UFR MITSIC, Master 1 Informatique (2026/2027).
@@ -44,11 +44,13 @@ Chaque fichier, commande et résultat est vérifié localement (tests `pytest`, 
 
 ## Journal des installations locales (machine hôte)
 
-> Aucun logiciel système global n'a été installé lors des Phases 0 et 1 : Docker Desktop (`29.9.2`) était déjà présent dans `/Applications/Docker.app` et a été démarré en tâche de fond via `open -g -a Docker`. Seule l'image Docker locale `pgopt-db` (`postgres:16` + `postgresql-16-hypopg`) a été construite dans Docker (port hôte `5433` pour éviter tout conflit avec PostgreSQL 18 natif sur `5432`).  
-> Toutes les dépendances Python sont isolées dans l'environnement virtuel `/Users/yacine/Perso/S7/BDD/Projet/pgopt/.venv` (Python 3.11.18 via `/opt/homebrew/bin/python3.11`).
+> **Outils système installés (via Homebrew)** : `colima` (`0.10.3`) et sa dépendance `lima` (`2.3.0`) pour exécuter un démon Docker 100 % CLI sans interface graphique Docker Desktop (`colima start --vm-type vz --cpu 2 --memory 4`, port hôte `5433` pour éviter tout conflit avec PostgreSQL 18 natif sur `5432`).  
+> **Dépendances Python** : toutes isolées dans l'environnement virtuel `/Users/yacine/Perso/S7/BDD/Projet/pgopt/.venv` (Python 3.11.18 via `/opt/homebrew/bin/python3.11`).
 
 | Date | Composant / Paquet | Version | Emplacement |
 |---|---|---|---|
+| 2026-12-05 | `colima` (Homebrew) | `0.10.3` | `/opt/homebrew/Cellar/colima/0.10.3` |
+| 2026-12-05 | `lima` (dépendance Homebrew) | `2.3.0` | `/opt/homebrew/Cellar/lima/2.3.0` |
 | 2026-12-05 | `pip` | `26.3` | `.venv` |
 | 2026-12-05 | `psycopg` / `psycopg-binary` | `3.3.9` | `.venv` |
 | 2026-12-05 | `sqlglot` | `30.38.0` | `.venv` |
