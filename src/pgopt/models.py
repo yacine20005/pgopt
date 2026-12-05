@@ -212,3 +212,39 @@ class AnalysisReport:
     index_recommendations: list[IndexRecommendation]
     hypopg_used: bool
     tables_inspected: dict[str, TableInfo] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class RunMetrics:
+    """Measured runtime and I/O summary across repeated query executions."""
+
+    median_ms: float
+    p95_ms: float
+    min_ms: float
+    total_cost: float
+    shared_hit_blocks: int
+    shared_read_blocks: int
+    row_count: int
+    plan_summary: str
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkResult:
+    """Before/After benchmark comparison with semantic equivalence verification."""
+
+    scenario_id: str | None
+    title: str
+    category: str
+    original_sql: str
+    optimized_sql: str
+    applied_actions: tuple[str, ...]
+    before: RunMetrics
+    after: RunMetrics
+    speedup: float
+    cost_reduction_pct: float
+    buffers_before: int
+    buffers_after: int
+    results_equivalent: bool
+    equivalence_note: str
+    before_plan: ExecutionPlan
+    after_plan: ExecutionPlan

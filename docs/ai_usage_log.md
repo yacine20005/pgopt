@@ -13,6 +13,7 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 - **Phase 1 (Base automobile BCNF, générateur & scénarios)** : modélisation du schéma normalisé (`schema.sql`), générateur déterministe (`seed.py`), suite de 12 scénarios (`scenarios.py`), commande CLI `pgopt seed`, tests unitaires et d'intégration.
 - **Phase 2 (Cœur `EXPLAIN` & Inspecteur de catalogue)** : modèles de domaine (`models.py`, refactorisés en Pydantic v2), exécution sécurisée `READ ONLY`/`ROLLBACK` (`db.py`), parseur `EXPLAIN JSON` (`plan/parser.py`), règles heuristiques d'analyse de plan (`plan/rules.py`) et inspecteur/auditeur du catalogue PostgreSQL (`catalog/inspector.py`).
 - **Phase 3 (Analyseur AST `sqlglot`, `Index Advisor`, `HypoPG` & orchestrateur)** : extracteur AST (`sql_analysis/extractor.py`), réécritures déterministes (`sql_analysis/rewriter.py`), conseiller d'index (`catalog/index_advisor.py`), validation hypothétique `HypoPG` (`catalog/hypopg.py`) et orchestrateur unifié (`analyzer.py`).
+- **Phase 4 (Moteur de benchmark Avant/Après & graphiques)** : runner reproductible (`benchmark/runner.py`) avec vérification d'équivalence sémantique par empreinte MD5 + nettoyage automatique des index temporaires, et génération de graphiques Matplotlib (`benchmark/charts.py`).
 
 ## 3. Nature de l'utilisation
 - Audit structuré des supports de cours du semestre (`BDD/`) et analyse des exigences du sujet n°9.
@@ -23,6 +24,8 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 - Correction du scénario S11 sur la table feuille `maintenance_records` : le `DELETE` de nettoyage sur la table parent `vehicles` déclenchait des scans séquentiels répétés sur les clés étrangères non indexées de `sales` et `maintenance_records` (illustration concrète de la règle `UNINDEXED_FOREIGN_KEY`).
 - Refactoring du parseur `EXPLAIN JSON` avec Pydantic v2 (`PlanNode(BaseModel)`), réduisant `plan/parser.py` de 136 à 60 lignes.
 - Conception de l'extracteur/réécrivain AST (`sqlglot`), du conseiller d'index (ordonnancement E-R-S / E-S-R, index partiels sur MCV rares à faible cardinalité `n_distinct <= 20`, index couvrants `INCLUDE`, FK/jointures, GIN `pg_trgm`) et de la validation instantanée via `HypoPG` avec repli propre.
+- Revue qualité (`/ponytail-review`) sur le cœur Phases 0–3 : suppression du parseur manuel de tableaux `pg_stats` au profit de `::text::text[]`, remplacement du lexer SQL maison par `sqlglot.parse`, correction de faux positifs sur `optimized_sql` et les prédicats partiels.
+- Implémentation du moteur de benchmark (`warmup` + 5 exécutions, médiane/p95, contrôle d'équivalence MD5) ; diagnostic et correction de deux cas réels détectés sur le benchmark `medium` (S05 : placement de la clé de jointure avant les colonnes de plage dans l'ordre E-R-S ; S12 : flush des stats PostgreSQL + protection des index actifs du plan avant suppression).
 
 ## 4. Principaux prompts et décisions validées
 1. *Exploration & cadrage* : analyse du sujet n°9 dans `Projet.pdf` et des cours du semestre (SQL, Normalisation, Transactions, Distribuées/Embarquées, PL/SQL, JDBC, Floues) pour identifier les ponts théoriques à valoriser.
@@ -40,9 +43,12 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
    - Encapsulation d'`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` sous `SET LOCAL TRANSACTION READ ONLY` + `statement_timeout` + `ROLLBACK` systématique.
    - Validation de l'ensemble de la Phase 2 via 18 tests (`pytest tests/unit tests/integration/test_phase2_live.py` : 18 passed en 0,73 s sur la base `medium`) et `ruff check`.
    - Simplification du parseur via Pydantic v2 (`3abbc4a`, 18 tests au vert en 1,48 s).
-6. *Exécution Phase 3* :
+6. *Exécution Phase 3 & revue `/ponytail-review`* :
    - Validation de la chaîne complète `analyze_query` sur les scénarios S01 à S10 (base `medium`, 1 030 255 lignes) : réductions de coût `HypoPG` mesurées de `-38.26%` (S10) à `-99.96%` (S03), avec conservation des recommandations `GIN pg_trgm` (S08) et test du mode sans `HypoPG`.
-   - 38 tests unitaires et d'intégration passés en 1,55 s et `ruff check` sans erreur.
+   - Simplification `/ponytail` (`5e792c8`, 39 tests au vert en 1,47 s, -84 lignes net).
+7. *Exécution Phase 4 (Benchmark complet `medium`)* :
+   - Exécution réelle des 12 scénarios (`S01`–`S12`, 5 runs + 1 warmup) sur 1 030 255 lignes : équivalence sémantique `OK` sur 12/12, jusqu'à **471x** d'accélération (S03), **434x** (S02), **114x** (S06), **107x** (S04), **57x** (S07), **26x** (S01), **13x** (S08 `pg_trgm`), **9,9x** (S09), **2,6x** (S10), **1,27x** (S05), et zéro index temporaire résiduel.
+   - Génération des figures dans `report/figures/` et validation de 47 tests (`pytest`) en 7,47 s.
 
 ## 5. Références documentaires
 - Boubaker Daachi, *Projets en bases de données avancées — Sujet n°9*, Université Paris 8, UFR MITSIC, Master 1 Informatique (2026/2027).

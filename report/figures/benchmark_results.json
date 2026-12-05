@@ -1,0 +1,441 @@
+[
+  {
+    "scenario_id": "S01",
+    "title": "Selective Seq Scan on vehicles",
+    "category": "index",
+    "original_sql": "SELECT id, vin, price_eur, mileage_km FROM vehicles WHERE mileage_km < 3000;",
+    "optimized_sql": "SELECT id, vin, price_eur, mileage_km FROM vehicles WHERE mileage_km < 3000;",
+    "applied_actions": [
+      "CREATE INDEX idx_vehicles_mileage_km_cov ON vehicles (mileage_km) INCLUDE (id, vin, price_eur);"
+    ],
+    "before": {
+      "median_ms": 5.758,
+      "p95_ms": 5.82,
+      "min_ms": 5.395,
+      "total_cost": 5647.27,
+      "shared_hit_blocks": 3288,
+      "shared_read_blocks": 0,
+      "row_count": 3002,
+      "plan_summary": "Seq Scan(vehicles)"
+    },
+    "after": {
+      "median_ms": 0.224,
+      "p95_ms": 0.237,
+      "min_ms": 0.221,
+      "total_cost": 71.3,
+      "shared_hit_blocks": 25,
+      "shared_read_blocks": 0,
+      "row_count": 3002,
+      "plan_summary": "Index Only Scan(vehicles)"
+    },
+    "speedup": 25.71,
+    "cost_reduction_pct": 98.74,
+    "buffers_before": 3288,
+    "buffers_after": 25,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (3002 rows, md5=61c325b937)."
+  },
+  {
+    "scenario_id": "S02",
+    "title": "Composite Equality-Range-Sort index",
+    "category": "composite_index",
+    "original_sql": "SELECT id, vin, price_eur, listed_at FROM vehicles WHERE status = 'available' AND price_eur BETWEEN 18000 AND 25000 ORDER BY listed_at DESC LIMIT 20;",
+    "optimized_sql": "SELECT id, vin, price_eur, listed_at FROM vehicles WHERE status = 'available' AND price_eur BETWEEN 18000 AND 25000 ORDER BY listed_at DESC LIMIT 20;",
+    "applied_actions": [
+      "CREATE INDEX idx_vehicles_status_listed_at_price_eur ON vehicles (status, listed_at DESC, price_eur);"
+    ],
+    "before": {
+      "median_ms": 9.105,
+      "p95_ms": 9.212,
+      "min_ms": 8.562,
+      "total_cost": 5796.03,
+      "shared_hit_blocks": 3360,
+      "shared_read_blocks": 0,
+      "row_count": 20,
+      "plan_summary": "Seq Scan(vehicles)"
+    },
+    "after": {
+      "median_ms": 0.021,
+      "p95_ms": 0.021,
+      "min_ms": 0.02,
+      "total_cost": 14.62,
+      "shared_hit_blocks": 23,
+      "shared_read_blocks": 0,
+      "row_count": 20,
+      "plan_summary": "Index Scan(vehicles)"
+    },
+    "speedup": 433.57,
+    "cost_reduction_pct": 99.75,
+    "buffers_before": 3360,
+    "buffers_after": 23,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (20 rows, md5=4369165fce)."
+  },
+  {
+    "scenario_id": "S03",
+    "title": "Partial index on rare status value",
+    "category": "partial_index",
+    "original_sql": "SELECT id, vin, mileage_km, price_eur FROM vehicles WHERE status = 'maintenance' AND dealership_id = 12;",
+    "optimized_sql": "SELECT id, vin, mileage_km, price_eur FROM vehicles WHERE status = 'maintenance' AND dealership_id = 12;",
+    "applied_actions": [
+      "CREATE INDEX idx_vehicles_dealership_id_status_cov ON vehicles (dealership_id, status) INCLUDE (id, vin, mileage_km, price_eur);"
+    ],
+    "before": {
+      "median_ms": 6.123,
+      "p95_ms": 6.227,
+      "min_ms": 6.082,
+      "total_cost": 5542.7,
+      "shared_hit_blocks": 3288,
+      "shared_read_blocks": 0,
+      "row_count": 49,
+      "plan_summary": "Seq Scan(vehicles)"
+    },
+    "after": {
+      "median_ms": 0.013,
+      "p95_ms": 0.013,
+      "min_ms": 0.009,
+      "total_cost": 2.48,
+      "shared_hit_blocks": 5,
+      "shared_read_blocks": 0,
+      "row_count": 49,
+      "plan_summary": "Index Only Scan(vehicles)"
+    },
+    "speedup": 471.0,
+    "cost_reduction_pct": 99.96,
+    "buffers_before": 3288,
+    "buffers_after": 5,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (49 rows, md5=c975534972)."
+  },
+  {
+    "scenario_id": "S04",
+    "title": "Covering INCLUDE index for Index-Only Scan",
+    "category": "covering_index",
+    "original_sql": "SELECT dealership_id, sale_date, final_price_eur FROM sales WHERE dealership_id = 5 AND sale_date >= TIMESTAMP '2025-06-01';",
+    "optimized_sql": "SELECT dealership_id, sale_date, final_price_eur FROM sales WHERE dealership_id = 5 AND sale_date >= TIMESTAMP '2025-06-01';",
+    "applied_actions": [
+      "CREATE INDEX idx_sales_dealership_id_sale_date_cov ON sales (dealership_id, sale_date) INCLUDE (final_price_eur);"
+    ],
+    "before": {
+      "median_ms": 4.481,
+      "p95_ms": 4.537,
+      "min_ms": 4.197,
+      "total_cost": 3725.0,
+      "shared_hit_blocks": 1475,
+      "shared_read_blocks": 0,
+      "row_count": 456,
+      "plan_summary": "Seq Scan(sales)"
+    },
+    "after": {
+      "median_ms": 0.042,
+      "p95_ms": 0.043,
+      "min_ms": 0.036,
+      "total_cost": 13.54,
+      "shared_hit_blocks": 7,
+      "shared_read_blocks": 0,
+      "row_count": 456,
+      "plan_summary": "Index Only Scan(sales)"
+    },
+    "speedup": 106.69,
+    "cost_reduction_pct": 99.64,
+    "buffers_before": 1475,
+    "buffers_after": 7,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (456 rows, md5=0ef1918e7d)."
+  },
+  {
+    "scenario_id": "S05",
+    "title": "Three-table join with unindexed foreign keys",
+    "category": "join",
+    "original_sql": "SELECT m.id, v.vin, mo.name AS model_name, m.service_date, m.cost_eur FROM maintenance_records m JOIN vehicles v ON m.vehicle_id = v.id JOIN models mo ON v.model_id = mo.id WHERE mo.fuel_type = 'electric' AND m.service_date >= DATE '2026-09-01';",
+    "optimized_sql": "SELECT m.id, v.vin, mo.name AS model_name, m.service_date, m.cost_eur FROM maintenance_records m JOIN vehicles v ON m.vehicle_id = v.id JOIN models mo ON v.model_id = mo.id WHERE mo.fuel_type = 'electric' AND m.service_date >= DATE '2026-09-01';",
+    "applied_actions": [
+      "CREATE INDEX idx_maintenance_records_vehicle_id_service_date_cov ON maintenance_records (vehicle_id, service_date) INCLUDE (id, cost_eur);"
+    ],
+    "before": {
+      "median_ms": 23.002,
+      "p95_ms": 23.238,
+      "min_ms": 22.956,
+      "total_cost": 17209.9,
+      "shared_hit_blocks": 11783,
+      "shared_read_blocks": 0,
+      "row_count": 2425,
+      "plan_summary": "Hash Join -> Seq Scan(maintenance_records) -> Seq Scan(vehicles)"
+    },
+    "after": {
+      "median_ms": 18.124,
+      "p95_ms": 18.296,
+      "min_ms": 17.672,
+      "total_cost": 9527.72,
+      "shared_hit_blocks": 62652,
+      "shared_read_blocks": 0,
+      "row_count": 2425,
+      "plan_summary": "Nested Loop -> Hash Join -> Seq Scan(vehicles)"
+    },
+    "speedup": 1.27,
+    "cost_reduction_pct": 44.64,
+    "buffers_before": 11783,
+    "buffers_after": 62652,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (2425 rows, md5=8e794b59a3)."
+  },
+  {
+    "scenario_id": "S06",
+    "title": "Non-SARGable EXTRACT(YEAR) predicate",
+    "category": "rewrite",
+    "original_sql": "SELECT id, vehicle_id, customer_id, final_price_eur, sale_date FROM sales WHERE dealership_id = 7 AND EXTRACT(YEAR FROM sale_date) = 2025;",
+    "optimized_sql": "SELECT id, vehicle_id, customer_id, final_price_eur, sale_date FROM sales WHERE dealership_id = 7 AND sale_date >= '2025-01-01' AND sale_date < '2026-01-01'",
+    "applied_actions": [
+      "Rewrite: NON_SARGABLE_DATE_EXTRACT",
+      "CREATE INDEX idx_sales_dealership_id_sale_date_cov ON sales (dealership_id, sale_date) INCLUDE (id, vehicle_id, customer_id, final_price_eur);"
+    ],
+    "before": {
+      "median_ms": 3.407,
+      "p95_ms": 3.507,
+      "min_ms": 3.281,
+      "total_cost": 4020.12,
+      "shared_hit_blocks": 1475,
+      "shared_read_blocks": 0,
+      "row_count": 301,
+      "plan_summary": "Seq Scan(sales)"
+    },
+    "after": {
+      "median_ms": 0.03,
+      "p95_ms": 0.037,
+      "min_ms": 0.026,
+      "total_cost": 10.83,
+      "shared_hit_blocks": 6,
+      "shared_read_blocks": 0,
+      "row_count": 301,
+      "plan_summary": "Index Only Scan(sales)"
+    },
+    "speedup": 113.57,
+    "cost_reduction_pct": 99.73,
+    "buffers_before": 1475,
+    "buffers_after": 6,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (301 rows, md5=200237b8dd)."
+  },
+  {
+    "scenario_id": "S07",
+    "title": "Non-SARGable arithmetic expression on column",
+    "category": "rewrite",
+    "original_sql": "SELECT id, vin, model_year, price_eur FROM vehicles WHERE price_eur * 1.2 > 84000;",
+    "optimized_sql": "SELECT id, vin, model_year, price_eur FROM vehicles WHERE price_eur > 70000",
+    "applied_actions": [
+      "Rewrite: NON_SARGABLE_ARITHMETIC",
+      "CREATE INDEX idx_vehicles_price_eur_cov ON vehicles (price_eur) INCLUDE (id, vin, model_year);",
+      "ANALYZE vehicles;"
+    ],
+    "before": {
+      "median_ms": 16.534,
+      "p95_ms": 16.584,
+      "min_ms": 16.397,
+      "total_cost": 6288.0,
+      "shared_hit_blocks": 3288,
+      "shared_read_blocks": 0,
+      "row_count": 3943,
+      "plan_summary": "Seq Scan(vehicles)"
+    },
+    "after": {
+      "median_ms": 0.292,
+      "p95_ms": 0.304,
+      "min_ms": 0.289,
+      "total_cost": 90.82,
+      "shared_hit_blocks": 27,
+      "shared_read_blocks": 0,
+      "row_count": 3943,
+      "plan_summary": "Index Only Scan(vehicles)"
+    },
+    "speedup": 56.62,
+    "cost_reduction_pct": 98.56,
+    "buffers_before": 3288,
+    "buffers_after": 27,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (3943 rows, md5=ac658e2848)."
+  },
+  {
+    "scenario_id": "S08",
+    "title": "Leading-wildcard ILIKE search with pg_trgm",
+    "category": "trigram",
+    "original_sql": "SELECT id, vehicle_id, service_date, cost_eur, notes FROM maintenance_records WHERE notes ILIKE '%brake%';",
+    "optimized_sql": "SELECT id, vehicle_id, service_date, cost_eur, notes FROM maintenance_records WHERE notes ILIKE '%brake%';",
+    "applied_actions": [
+      "CREATE INDEX idx_maintenance_records_notes_gin ON maintenance_records USING gin (notes gin_trgm_ops);"
+    ],
+    "before": {
+      "median_ms": 125.506,
+      "p95_ms": 126.522,
+      "min_ms": 125.132,
+      "total_cost": 13642.0,
+      "shared_hit_blocks": 8337,
+      "shared_read_blocks": 0,
+      "row_count": 12098,
+      "plan_summary": "Seq Scan(maintenance_records)"
+    },
+    "after": {
+      "median_ms": 9.627,
+      "p95_ms": 9.657,
+      "min_ms": 9.427,
+      "total_cost": 7292.6,
+      "shared_hit_blocks": 6415,
+      "shared_read_blocks": 0,
+      "row_count": 12098,
+      "plan_summary": "Bitmap Heap Scan(maintenance_records)"
+    },
+    "speedup": 13.04,
+    "cost_reduction_pct": 46.54,
+    "buffers_before": 8337,
+    "buffers_after": 6415,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (12098 rows, md5=433b2d0770)."
+  },
+  {
+    "scenario_id": "S09",
+    "title": "Misplaced HAVING filter on grouping key",
+    "category": "rewrite",
+    "original_sql": "SELECT service_type, COUNT(*) AS service_count, ROUND(AVG(cost_eur), 2) AS avg_cost FROM maintenance_records GROUP BY service_type HAVING service_type = 'timing_belt';",
+    "optimized_sql": "SELECT service_type, COUNT(*) AS service_count, ROUND(CAST(AVG(cost_eur) AS DECIMAL), 2) AS avg_cost FROM maintenance_records WHERE service_type = 'timing_belt' GROUP BY service_type",
+    "applied_actions": [
+      "Rewrite: HAVING_PREDICATE_PUSHDOWN",
+      "CREATE INDEX idx_maintenance_records_service_type_cov ON maintenance_records (service_type) INCLUDE (cost_eur);"
+    ],
+    "before": {
+      "median_ms": 14.11,
+      "p95_ms": 14.235,
+      "min_ms": 13.813,
+      "total_cost": 12499.78,
+      "shared_hit_blocks": 8337,
+      "shared_read_blocks": 0,
+      "row_count": 1,
+      "plan_summary": "Seq Scan(maintenance_records)"
+    },
+    "after": {
+      "median_ms": 1.432,
+      "p95_ms": 1.555,
+      "min_ms": 1.421,
+      "total_cost": 509.04,
+      "shared_hit_blocks": 93,
+      "shared_read_blocks": 0,
+      "row_count": 1,
+      "plan_summary": "Index Only Scan(maintenance_records)"
+    },
+    "speedup": 9.85,
+    "cost_reduction_pct": 95.93,
+    "buffers_before": 8337,
+    "buffers_after": 93,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (1 rows, md5=91f9d8833e)."
+  },
+  {
+    "scenario_id": "S10",
+    "title": "NOT IN subquery rewrite to NOT EXISTS",
+    "category": "rewrite",
+    "original_sql": "SELECT v.id, v.vin, v.price_eur FROM vehicles v WHERE v.status = 'available' AND v.id NOT IN (SELECT s.vehicle_id FROM sales s);",
+    "optimized_sql": "SELECT v.id, v.vin, v.price_eur FROM vehicles AS v WHERE v.status = 'available' AND NOT EXISTS(SELECT 1 FROM sales AS s WHERE s.vehicle_id = v.id)",
+    "applied_actions": [
+      "Rewrite: NOT_IN_TO_NOT_EXISTS",
+      "CREATE INDEX idx_vehicles_status_cov ON vehicles (status) INCLUDE (id, vin, price_eur);",
+      "CREATE INDEX idx_sales_vehicle_id ON sales (vehicle_id);"
+    ],
+    "before": {
+      "median_ms": 41.47,
+      "p95_ms": 42.325,
+      "min_ms": 40.878,
+      "total_cost": 9638.0,
+      "shared_hit_blocks": 4763,
+      "shared_read_blocks": 0,
+      "row_count": 35978,
+      "plan_summary": "Seq Scan(vehicles) -> Seq Scan(sales)"
+    },
+    "after": {
+      "median_ms": 15.763,
+      "p95_ms": 15.93,
+      "min_ms": 14.915,
+      "total_cost": 5261.72,
+      "shared_hit_blocks": 810,
+      "shared_read_blocks": 0,
+      "row_count": 35978,
+      "plan_summary": "Hash Join -> Index Only Scan(sales) -> Index Only Scan(vehicles)"
+    },
+    "speedup": 2.63,
+    "cost_reduction_pct": 45.41,
+    "buffers_before": 4763,
+    "buffers_after": 810,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (35978 rows, md5=935d576be6)."
+  },
+  {
+    "scenario_id": "S11",
+    "title": "Stale planner statistics causing cardinality misestimation",
+    "category": "statistics",
+    "original_sql": "SELECT m.id, v.vin, m.cost_eur FROM maintenance_records m JOIN vehicles v ON m.vehicle_id = v.id WHERE m.service_type = 'timing_belt' AND m.service_date >= DATE '2026-11-01';",
+    "optimized_sql": "SELECT m.id, v.vin, m.cost_eur FROM maintenance_records m JOIN vehicles v ON m.vehicle_id = v.id WHERE m.service_type = 'timing_belt' AND m.service_date >= DATE '2026-11-01';",
+    "applied_actions": [
+      "ANALYZE maintenance_records;"
+    ],
+    "before": {
+      "median_ms": 31.512,
+      "p95_ms": 31.748,
+      "min_ms": 30.534,
+      "total_cost": 14201.89,
+      "shared_hit_blocks": 209815,
+      "shared_read_blocks": 0,
+      "row_count": 50229,
+      "plan_summary": "Nested Loop -> Seq Scan(maintenance_records) -> Index Scan(vehicles)"
+    },
+    "after": {
+      "median_ms": 31.44,
+      "p95_ms": 31.699,
+      "min_ms": 30.159,
+      "total_cost": 17477.9,
+      "shared_hit_blocks": 209815,
+      "shared_read_blocks": 0,
+      "row_count": 50229,
+      "plan_summary": "Nested Loop -> Seq Scan(maintenance_records) -> Index Scan(vehicles)"
+    },
+    "speedup": 1.0,
+    "cost_reduction_pct": -23.07,
+    "buffers_before": 209815,
+    "buffers_after": 209815,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (50229 rows, md5=1d3f399f03)."
+  },
+  {
+    "scenario_id": "S12",
+    "title": "Redundant prefix and unused index audit",
+    "category": "index_audit",
+    "original_sql": "SELECT id, vin, status FROM vehicles WHERE dealership_id = 10 AND status = 'available';",
+    "optimized_sql": "SELECT id, vin, status FROM vehicles WHERE dealership_id = 10 AND status = 'available';",
+    "applied_actions": [
+      "DROP INDEX CONCURRENTLY IF EXISTS idx_s12_veh_dealer;",
+      "DROP INDEX CONCURRENTLY IF EXISTS idx_s12_cust_city;"
+    ],
+    "before": {
+      "median_ms": 0.149,
+      "p95_ms": 0.166,
+      "min_ms": 0.141,
+      "total_cost": 442.62,
+      "shared_hit_blocks": 429,
+      "shared_read_blocks": 0,
+      "row_count": 452,
+      "plan_summary": "Bitmap Heap Scan(vehicles)"
+    },
+    "after": {
+      "median_ms": 0.13,
+      "p95_ms": 0.165,
+      "min_ms": 0.122,
+      "total_cost": 442.62,
+      "shared_hit_blocks": 429,
+      "shared_read_blocks": 0,
+      "row_count": 452,
+      "plan_summary": "Bitmap Heap Scan(vehicles)"
+    },
+    "speedup": 1.15,
+    "cost_reduction_pct": 0.0,
+    "buffers_before": 429,
+    "buffers_after": 429,
+    "results_equivalent": true,
+    "equivalence_note": "Exact match (452 rows, md5=54fe84e18d)."
+  }
+]

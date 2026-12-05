@@ -302,7 +302,8 @@ def recommend_indexes(
                 rationale=f"B-tree index on join key '{table_name}.{jcol}'.",
             )
             if eq_cols or range_cols:
-                combo = tuple(dict.fromkeys([*eq_cols, *range_cols, jcol]))
+                # Join keys are equality predicates and precede range predicates in E-R-S order.
+                combo = tuple(dict.fromkeys([*eq_cols, jcol, *range_cols]))
                 if len(combo) > 1:
                     _add_candidate(
                         candidates,
@@ -311,8 +312,23 @@ def recommend_indexes(
                         combo,
                         rationale=(
                             f"Composite filter + join key index ({', '.join(combo)}) on "
-                            f"'{table_name}'."
+                            f"'{table_info.name}'."
                         ),
                     )
+                    if not query.select_star:
+                        proj = query.projected_columns.get(table_info.name, ())
+                        extra_inc = tuple(c for c in proj if c not in combo)
+                        if 1 <= len(extra_inc) <= 4:
+                            _add_candidate(
+                                candidates,
+                                seen_ddls,
+                                table_info,
+                                combo,
+                                include_columns=extra_inc,
+                                rationale=(
+                                    f"Covering join index INCLUDE ({', '.join(extra_inc)}) on "
+                                    f"'{table_info.name}' for Index-Only Scan."
+                                ),
+                            )
 
     return candidates
