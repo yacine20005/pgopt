@@ -7,57 +7,79 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
+from pydantic import BaseModel, ConfigDict, Field
+
 Severity = Literal["high", "medium", "low", "info"]
 
 
-@dataclass(frozen=True, slots=True)
-class PlanNode:
-    """Single node in a PostgreSQL execution plan tree."""
+class PlanNode(BaseModel):
+    """Single node in a PostgreSQL EXPLAIN (FORMAT JSON) execution plan tree."""
 
-    node_type: str
-    relation_name: str | None = None
-    alias: str | None = None
-    index_name: str | None = None
-    join_type: str | None = None
-    startup_cost: float = 0.0
-    total_cost: float = 0.0
-    plan_rows: float = 0.0
-    plan_width: int = 0
-    actual_startup_time_ms: float | None = None
-    actual_total_time_ms: float | None = None
-    actual_rows: float | None = None
-    actual_loops: int = 1
-    inclusive_time_ms: float = 0.0
-    exclusive_time_ms: float = 0.0
-    total_actual_rows: float = 0.0
-    q_error: float = 1.0
-    rows_removed_by_filter: int = 0
-    rows_removed_by_join_filter: int = 0
-    heap_fetches: int = 0
-    shared_hit_blocks: int = 0
-    shared_read_blocks: int = 0
-    shared_dirtied_blocks: int = 0
-    shared_written_blocks: int = 0
-    temp_read_blocks: int = 0
-    temp_written_blocks: int = 0
-    filter: str | None = None
-    index_cond: str | None = None
-    hash_cond: str | None = None
-    recheck_cond: str | None = None
-    sort_key: tuple[str, ...] = ()
-    sort_method: str | None = None
-    sort_space_type: str | None = None
-    sort_space_used_kb: int | None = None
-    hash_batches: int | None = None
-    workers_planned: int | None = None
-    workers_launched: int | None = None
-    children: tuple[PlanNode, ...] = ()
+    model_config = ConfigDict(frozen=True, populate_by_name=True, extra="ignore")
+
+    node_type: str = Field(default="Unknown", alias="Node Type")
+    relation_name: str | None = Field(default=None, alias="Relation Name")
+    alias: str | None = Field(default=None, alias="Alias")
+    index_name: str | None = Field(default=None, alias="Index Name")
+    total_cost: float = Field(default=0.0, alias="Total Cost")
+    plan_rows: float = Field(default=0.0, alias="Plan Rows")
+    actual_total_time_ms: float | None = Field(default=None, alias="Actual Total Time")
+    actual_rows: float | None = Field(default=None, alias="Actual Rows")
+    actual_loops: int = Field(default=1, alias="Actual Loops")
+    rows_removed_by_filter: int = Field(default=0, alias="Rows Removed by Filter")
+    heap_fetches: int = Field(default=0, alias="Heap Fetches")
+    shared_hit_blocks: int = Field(default=0, alias="Shared Hit Blocks")
+    shared_read_blocks: int = Field(default=0, alias="Shared Read Blocks")
+    temp_written_blocks: int = Field(default=0, alias="Temp Written Blocks")
+    filter: str | None = Field(default=None, alias="Filter")
+    index_cond: str | None = Field(default=None, alias="Index Cond")
+    hash_cond: str | None = Field(default=None, alias="Hash Cond")
+    sort_key: tuple[str, ...] = Field(default=(), alias="Sort Key")
+    sort_method: str | None = Field(default=None, alias="Sort Method")
+    sort_space_type: str | None = Field(default=None, alias="Sort Space Type")
+    sort_space_used_kb: int | None = Field(default=None, alias="Sort Space Used")
+    hash_batches: int | None = Field(default=None, alias="Hash Batches")
+    children: tuple[PlanNode, ...] = Field(default=(), alias="Plans")
+
+    @property
+    def inclusive_time_ms(self) -> float:
+        """Total time across all loops of this node in milliseconds."""
+        if self.actual_total_time_ms is None:
+            return 0.0
+        return self.actual_total_time_ms * self.actual_loops
+
+    @property
+    def exclusive_time_ms(self) -> float:
+        """Self time spent in this node excluding children (clamped for parallel workers)."""
+        child_time = sum(child.inclusive_time_ms for child in self.children)
+        return max(0.0, self.inclusive_time_ms - child_time)
+
+    @property
+    def total_actual_rows(self) -> float:
+        """Total actual rows processed across all loops."""
+        if self.actual_rows is None:
+            return 0.0
+        return self.actual_rows * self.actual_loops
+
+    @property
+    def q_error(self) -> float:
+        """Per-loop cardinality estimation Q-Error (>= 1.0)."""
+        if self.actual_rows is None:
+            return 1.0
+        est = max(self.plan_rows, 1.0)
+        act = max(self.actual_rows, 1.0)
+        if est <= 1.0 and act <= 1.0:
+            return 1.0
+        return max(est / act, act / est)
 
     def walk(self) -> Iterator[PlanNode]:
         """Yield this node and all descendants in pre-order traversal."""
         yield self
         for child in self.children:
             yield from child.walk()
+
+
+PlanNode.model_rebuild()
 
 
 @dataclass(frozen=True, slots=True)
