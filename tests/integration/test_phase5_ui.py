@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from textual.widgets import DataTable, RichLog, Static, TabbedContent, Tree
+from textual.widgets import DataTable, RichLog, Static, TabbedContent, TextArea, Tree
 from typer.testing import CliRunner
 
 from pgopt.cli.main import app
@@ -51,6 +51,7 @@ def test_tui_analyze_benchmark_and_audit_workflows() -> None:
         async with tui_app.run_test(size=(136, 40)) as pilot:
             await tui_app.workers.wait_for_complete()
             await pilot.pause()
+            assert tui_app.theme == "oled-black"
             badge = str(tui_app.query_one("#status-badge", Static).content)
             assert "HypoPG" in badge
             assert "PG " in badge
@@ -65,10 +66,14 @@ def test_tui_analyze_benchmark_and_audit_workflows() -> None:
             inspector = str(tui_app.query_one("#node-inspector", Static).content)
             assert "Cost:" in inspector and "Rows:" in inspector
 
-            tui_app.query_one("#tabs", TabbedContent).active = "tab-recos"
+            await pilot.press("f2")
             await pilot.pause()
+            assert tui_app.query_one("#tabs", TabbedContent).active == "tab-recos"
             recos_log = tui_app.query_one("#recos-log", RichLog)
             assert len(recos_log.lines) > 0
+            await pilot.press("f1")
+            await pilot.pause()
+            assert tui_app.query_one("#tabs", TabbedContent).active == "tab-plan"
 
             await pilot.press("ctrl+b")
             await tui_app.workers.wait_for_complete()
@@ -77,6 +82,12 @@ def test_tui_analyze_benchmark_and_audit_workflows() -> None:
             assert bench_table.row_count == 5
             bench_speedup = str(tui_app.query_one("#bench-kpi-speedup", Static).content)
             assert "x" in bench_speedup
+
+            await pilot.press("ctrl+l")
+            await pilot.pause()
+            editor = tui_app.query_one("#sql-editor", TextArea)
+            assert "sale_date >= '2025-01-01'" in editor.text
+            assert "custom" in (editor.border_subtitle or "")
 
             await pilot.press("ctrl+a")
             await tui_app.workers.wait_for_complete()

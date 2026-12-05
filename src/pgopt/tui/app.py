@@ -1,4 +1,4 @@
-"""Interactive Textual terminal UI for pgopt."""
+"""Interactive Textual terminal UI for pgopt (Pitch-Black OLED theme)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
+from textual.reactive import reactive
+from textual.theme import Theme
 from textual.widgets import (
     Button,
     DataTable,
@@ -35,15 +37,30 @@ from pgopt.dataset.scenarios import SCENARIOS, get_scenario
 from pgopt.db import connect, has_hypopg
 from pgopt.models import AnalysisReport, BenchmarkResult, ExecutionPlan, Finding, PlanNode
 
+OLED_THEME = Theme(
+    name="oled-black",
+    primary="#38bdf8",
+    secondary="#a78bfa",
+    accent="#38bdf8",
+    success="#22c55e",
+    warning="#f59e0b",
+    error="#f43f5e",
+    foreground="#f4f4f5",
+    background="#000000",
+    surface="#070709",
+    panel="#0c0c10",
+    dark=True,
+)
+
 PGOPT_EDITOR_THEME = TextAreaTheme(
     name="pgopt",
-    base_style=Style(color="#e2e8f0", bgcolor="#0d1320"),
-    gutter_style=Style(color="#475569", bgcolor="#0d1320"),
-    cursor_style=Style(color="#0b0f17", bgcolor="#38bdf8"),
-    cursor_line_style=Style(bgcolor="#131c2e"),
-    cursor_line_gutter_style=Style(color="#38bdf8", bgcolor="#131c2e", bold=True),
-    bracket_matching_style=Style(color="#38bdf8", bgcolor="#1e3a5f", bold=True),
-    selection_style=Style(bgcolor="#1e3a5f"),
+    base_style=Style(color="#f4f4f5", bgcolor="#000000"),
+    gutter_style=Style(color="#52525b", bgcolor="#000000"),
+    cursor_style=Style(color="#000000", bgcolor="#38bdf8"),
+    cursor_line_style=Style(bgcolor="#0a0a0f"),
+    cursor_line_gutter_style=Style(color="#38bdf8", bgcolor="#0a0a0f", bold=True),
+    bracket_matching_style=Style(color="#38bdf8", bgcolor="#0c1929", bold=True),
+    selection_style=Style(bgcolor="#0c1929"),
 )
 
 _CLAUSE_RE = re.compile(
@@ -75,14 +92,14 @@ def _truncate(text: str, max_len: int) -> str:
     return text if len(text) <= max_len else f"{text[: max_len - 1]}…"
 
 
-def _kpi_markup(label: str, value: str, color: str = "#f8fafc") -> str:
-    return f"[#64748b]{label}[/]\n[bold {color}]{value}[/]"
+def _kpi_markup(label: str, value: str, color: str = "#f4f4f5") -> str:
+    return f"[#71717a]{label}[/]\n[bold {color}]{value}[/]"
 
 
 def _sev_badge(severity: str) -> str:
     sev = severity.upper()
-    colors = {"HIGH": "#fb7185", "MEDIUM": "#fbbf24", "LOW": "#38bdf8"}
-    color = colors.get(sev, "#94a3b8")
+    colors = {"HIGH": "#f43f5e", "MEDIUM": "#f59e0b", "LOW": "#38bdf8"}
+    color = colors.get(sev, "#a1a1aa")
     return f"[bold {color}]{sev}[/]"
 
 
@@ -91,7 +108,7 @@ def _sql_block(sql: str) -> Syntax:
         sql,
         "sql",
         theme="one-dark",
-        background_color="#111827",
+        background_color="#09090d",
         word_wrap=True,
         padding=(0, 1),
     )
@@ -117,9 +134,16 @@ class PgOptApp(App[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+r", "analyze", "Analyze", priority=True),
         Binding("ctrl+b", "benchmark", "Benchmark", priority=True),
-        Binding("ctrl+a", "audit", "Audit Indexes", priority=True),
+        Binding("ctrl+a", "audit", "Audit", priority=True),
+        Binding("ctrl+l", "apply_rewrite", "Apply Rewrite", priority=True),
+        Binding("f1", "show_tab('tab-plan')", "Plan", show=False),
+        Binding("f2", "show_tab('tab-recos')", "Recs", show=False),
+        Binding("f3", "show_tab('tab-bench')", "Bench", show=False),
+        Binding("f4", "show_tab('tab-audit')", "Audit", show=False),
         Binding("ctrl+q", "quit", "Quit"),
     ]
+
+    busy: reactive[bool] = reactive(False)
 
     def __init__(self, dsn: str | None = None, initial_scenario: str | None = None) -> None:
         super().__init__()
@@ -127,7 +151,7 @@ class PgOptApp(App[None]):
         self.initial_scenario = initial_scenario or "S02"
         self.active_scenario_id: str | None = self.initial_scenario
         self._last_plan_total_ms: float = 0.001
-        self._busy = False
+        self._last_optimized_sql: str | None = None
 
     def compose(self) -> ComposeResult:
         scenario = get_scenario(self.initial_scenario)
@@ -135,10 +159,10 @@ class PgOptApp(App[None]):
 
         with Horizontal(id="topbar"):
             yield Static(
-                "[bold #38bdf8]◆ pgopt[/]  [#334155]│[/]  [#94a3b8]PostgreSQL Query Optimizer[/]",
+                "[bold #38bdf8]◆ pgopt[/]  [#27272a]│[/]  [#a1a1aa]PostgreSQL Query Optimizer[/]",
                 id="brand",
             )
-            yield Static("[#64748b]● Connecting…[/]", id="status-badge")
+            yield Static("[#71717a]● Connecting…[/]", id="status-badge")
 
         with Horizontal(id="workspace"):
             with Vertical(id="left-pane"):
@@ -151,7 +175,7 @@ class PgOptApp(App[None]):
                         compact=True,
                     )
                     yield Static(
-                        f"[bold #38bdf8]{scenario.category}[/] [#475569]·[/] {scenario.description}",
+                        f"[bold #38bdf8]{escape(scenario.category)}[/] [#3f3f46]·[/] {escape(scenario.description)}",
                         id="scenario-desc",
                     )
                 yield TextArea.code_editor(
@@ -167,12 +191,12 @@ class PgOptApp(App[None]):
                     )
                     yield Button("◈ Audit", id="btn-audit", classes="btn-subtle", compact=True)
                 yield Static(
-                    "[#64748b]Ready · Ctrl+R analyze · Ctrl+B benchmark · Ctrl+A audit[/]",
+                    "[#71717a]Ready · Ctrl+R analyze · Ctrl+B bench · F1-F4 tabs[/]",
                     id="activity-status",
                 )
 
             with Vertical(id="right-pane"), TabbedContent(id="tabs"):
-                with TabPane("Plan", id="tab-plan"):
+                with TabPane("1 Plan", id="tab-plan"):
                     with Horizontal(id="plan-kpis", classes="kpi-row"):
                         yield Static(_kpi_markup("EXECUTION", "—"), id="kpi-exec", classes="kpi-card")
                         yield Static(_kpi_markup("PLAN COST", "—"), id="kpi-cost", classes="kpi-card")
@@ -184,14 +208,14 @@ class PgOptApp(App[None]):
                         )
                     yield Tree("Execution Plan", id="plan-tree")
                     yield Static(
-                        "[#64748b]Run Analyze (Ctrl+R) to inspect plan nodes, timings, and predicates.[/]",
+                        "[#71717a]Run Analyze (Ctrl+R) to inspect plan nodes, timings, and predicates.[/]",
                         id="node-inspector",
                     )
 
-                with TabPane("Recommendations", id="tab-recos"):
+                with TabPane("2 Recommendations", id="tab-recos"):
                     yield RichLog(id="recos-log", wrap=True, markup=True, auto_scroll=False)
 
-                with TabPane("Before / After", id="tab-bench"):
+                with TabPane("3 Before / After", id="tab-bench"):
                     with Horizontal(id="bench-kpis", classes="kpi-row"):
                         yield Static(
                             _kpi_markup("SPEEDUP", "—"),
@@ -216,7 +240,7 @@ class PgOptApp(App[None]):
                     yield DataTable(id="bench-table", zebra_stripes=True, cursor_type="row")
                     yield RichLog(id="bench-log", wrap=True, markup=True, auto_scroll=False)
 
-                with TabPane("Index Audit", id="tab-audit"):
+                with TabPane("4 Index Audit", id="tab-audit"):
                     with Horizontal(id="audit-kpis", classes="kpi-row"):
                         yield Static(
                             _kpi_markup("REDUNDANT", "0"),
@@ -238,11 +262,15 @@ class PgOptApp(App[None]):
         yield Footer()
 
     def on_mount(self) -> None:
+        self.register_theme(OLED_THEME)
+        self.theme = "oled-black"
+
         self.query_one("#scenario-box").border_title = "Scenario"
         editor = self.query_one("#sql-editor", TextArea)
         editor.border_title = "SQL Query"
         editor.register_theme(PGOPT_EDITOR_THEME)
         editor.theme = "pgopt"
+        self._update_editor_subtitle()
 
         self.query_one("#plan-tree").border_title = "Execution Plan"
         self.query_one("#node-inspector").border_title = "Node Inspector"
@@ -258,6 +286,23 @@ class PgOptApp(App[None]):
         audit_table.add_columns("Severity", "Rule", "Table", "Suggested Action")
         self._check_connection()
 
+    def watch_busy(self, is_busy: bool) -> None:
+        if not self.is_mounted:
+            return
+        for btn_id in ("#btn-analyze", "#btn-bench", "#btn-audit"):
+            self.query_one(btn_id, Button).disabled = is_busy
+
+    def _update_editor_subtitle(self) -> None:
+        editor = self.query_one("#sql-editor", TextArea)
+        text = editor.text
+        lines = len(text.splitlines()) if text else 0
+        tag = "custom"
+        if self.active_scenario_id:
+            sc_norm = " ".join(get_scenario(self.active_scenario_id).sql.split())
+            if " ".join(text.split()) == sc_norm:
+                tag = self.active_scenario_id
+        editor.border_subtitle = f"{lines} lines · {tag}"
+
     @work(thread=True)
     def _check_connection(self) -> None:
         try:
@@ -265,13 +310,13 @@ class PgOptApp(App[None]):
                 hyp_on = has_hypopg(conn)
                 pg_major = conn.info.server_version // 10000
                 port = conn.info.port
-            hyp_badge = "[#34d399]HypoPG ON[/]" if hyp_on else "[#fbbf24]HypoPG OFF[/]"
+            hyp_badge = "[#22c55e]HypoPG ON[/]" if hyp_on else "[#f59e0b]HypoPG OFF[/]"
             badge = (
-                f"[#34d399]● PG {pg_major}[/]  [#334155]·[/]  {hyp_badge}  "
-                f"[#334155]·[/]  [#64748b]:{port}[/]"
+                f"[#22c55e]● PG {pg_major}[/]  [#27272a]·[/]  {hyp_badge}  "
+                f"[#27272a]·[/]  [#71717a]:{port}[/]"
             )
         except (psycopg.Error, OSError) as exc:
-            badge = f"[#fb7185]● Disconnected: {escape(_truncate(str(exc), 40))}[/]"
+            badge = f"[#f43f5e]● Disconnected: {escape(_truncate(str(exc), 40))}[/]"
         self.call_from_thread(self.query_one("#status-badge", Static).update, badge)
 
     def on_select_changed(self, event: Select.Changed) -> None:
@@ -279,13 +324,18 @@ class PgOptApp(App[None]):
             return
         sc = get_scenario(str(event.value))
         self.active_scenario_id = sc.id
+        self._last_optimized_sql = None
         self.query_one("#sql-editor", TextArea).load_text(_format_sql_display(sc.sql))
+        self._update_editor_subtitle()
         self.query_one("#scenario-desc", Static).update(
-            f"[bold #38bdf8]{sc.category}[/] [#475569]·[/] {sc.description}"
+            f"[bold #38bdf8]{escape(sc.category)}[/] [#3f3f46]·[/] {escape(sc.description)}"
         )
         self.query_one("#activity-status", Static).update(
-            f"[#38bdf8]Loaded {sc.id}[/] [#64748b]· {sc.title}[/]"
+            f"[#38bdf8]Loaded {escape(sc.id)}[/] [#71717a]· {escape(sc.title)}[/]"
         )
+
+    def on_text_area_changed(self, _event: TextArea.Changed) -> None:
+        self._update_editor_subtitle()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "btn-analyze":
@@ -295,48 +345,64 @@ class PgOptApp(App[None]):
         elif event.button.id == "btn-audit":
             self.action_audit()
 
-    def _set_busy(self, busy: bool) -> None:
-        self._busy = busy
+    def action_show_tab(self, tab_id: str) -> None:
+        self.query_one("#tabs", TabbedContent).active = tab_id
+
+    def action_apply_rewrite(self) -> None:
+        if not self._last_optimized_sql:
+            self.query_one("#activity-status", Static).update(
+                "[#71717a]No auto-rewrite available — run Analyze on a rewritable query first.[/]"
+            )
+            return
+        editor = self.query_one("#sql-editor", TextArea)
+        editor.load_text(_format_sql_display(self._last_optimized_sql))
+        self._update_editor_subtitle()
+        self.query_one("#activity-status", Static).update(
+            "[#22c55e]✓ Rewritten SQL loaded into editor[/] [#71717a]· press Ctrl+R to re-analyze[/]"
+        )
+
+    def _set_busy(self, is_busy: bool) -> None:
+        self.busy = is_busy
 
     def action_analyze(self) -> None:
-        if self._busy:
+        if self.busy:
             self.query_one("#activity-status", Static).update(
-                "[#fbbf24]Operation in progress — please wait.[/]"
+                "[#f59e0b]Operation in progress — please wait.[/]"
             )
             return
         sql = self.query_one("#sql-editor", TextArea).text.strip()
         if not sql:
-            self.query_one("#activity-status", Static).update("[#fb7185]Editor is empty.[/]")
+            self.query_one("#activity-status", Static).update("[#f43f5e]Editor is empty.[/]")
             return
-        self._busy = True
+        self.busy = True
         self.query_one("#activity-status", Static).update(
             "[#38bdf8]Analyzing execution plan & HypoPG candidates…[/]"
         )
         self._run_analyze_worker(sql)
 
     def action_benchmark(self) -> None:
-        if self._busy:
+        if self.busy:
             self.query_one("#activity-status", Static).update(
-                "[#fbbf24]Operation in progress — please wait.[/]"
+                "[#f59e0b]Operation in progress — please wait.[/]"
             )
             return
         sql = self.query_one("#sql-editor", TextArea).text.strip()
         if not sql:
-            self.query_one("#activity-status", Static).update("[#fb7185]Editor is empty.[/]")
+            self.query_one("#activity-status", Static).update("[#f43f5e]Editor is empty.[/]")
             return
-        self._busy = True
+        self.busy = True
         self.query_one("#activity-status", Static).update(
-            "[#34d399]Running Before/After benchmark (1 warmup + 3 runs)…[/]"
+            "[#22c55e]Running Before/After benchmark (1 warmup + 3 runs)…[/]"
         )
         self._run_benchmark_worker(sql)
 
     def action_audit(self) -> None:
-        if self._busy:
+        if self.busy:
             self.query_one("#activity-status", Static).update(
-                "[#fbbf24]Operation in progress — please wait.[/]"
+                "[#f59e0b]Operation in progress — please wait.[/]"
             )
             return
-        self._busy = True
+        self.busy = True
         self.query_one("#activity-status", Static).update(
             "[#38bdf8]Auditing PostgreSQL catalog indexes…[/]"
         )
@@ -350,7 +416,7 @@ class PgOptApp(App[None]):
         except (psycopg.Error, ValueError, RuntimeError, OSError) as exc:
             self.call_from_thread(
                 self.query_one("#activity-status", Static).update,
-                f"[#fb7185]Analyze failed: {escape(str(exc))}[/]",
+                f"[#f43f5e]Analyze failed: {escape(str(exc))}[/]",
             )
         finally:
             self.call_from_thread(self._set_busy, False)
@@ -373,7 +439,7 @@ class PgOptApp(App[None]):
         except (psycopg.Error, ValueError, RuntimeError, OSError) as exc:
             self.call_from_thread(
                 self.query_one("#activity-status", Static).update,
-                f"[#fb7185]Benchmark failed: {escape(str(exc))}[/]",
+                f"[#f43f5e]Benchmark failed: {escape(str(exc))}[/]",
             )
         finally:
             self.call_from_thread(self._set_busy, False)
@@ -387,7 +453,7 @@ class PgOptApp(App[None]):
         except (psycopg.Error, ValueError, RuntimeError, OSError) as exc:
             self.call_from_thread(
                 self.query_one("#activity-status", Static).update,
-                f"[#fb7185]Audit failed: {escape(str(exc))}[/]",
+                f"[#f43f5e]Audit failed: {escape(str(exc))}[/]",
             )
         finally:
             self.call_from_thread(self._set_busy, False)
@@ -399,41 +465,41 @@ class PgOptApp(App[None]):
     def _render_node_inspector(self, node: PlanNode) -> None:
         share = (node.exclusive_time_ms / self._last_plan_total_ms) * 100.0
         q_err = node.q_error
-        q_color = "#fb7185" if q_err >= 10.0 else ("#fbbf24" if q_err >= 3.0 else "#34d399")
-        target = f" on [bold #f8fafc]{escape(node.relation_name)}[/]" if node.relation_name else ""
+        q_color = "#f43f5e" if q_err >= 10.0 else ("#f59e0b" if q_err >= 3.0 else "#22c55e")
+        target = f" on [bold #ffffff]{escape(node.relation_name)}[/]" if node.relation_name else ""
         idx = f" via [#38bdf8]{escape(node.index_name)}[/]" if node.index_name else ""
 
         lines = [
             (
                 f"[bold #38bdf8]{escape(node.node_type)}[/]{target}{idx}  "
-                f"[#475569]·[/]  Q-Error: [bold {q_color}]{q_err:.1f}x[/]  "
-                f"[#475569]·[/]  Self share: [bold]{share:.1f}%[/]"
+                f"[#3f3f46]·[/]  Q-Error: [bold {q_color}]{q_err:.1f}x[/]  "
+                f"[#3f3f46]·[/]  Self share: [bold #ffffff]{share:.1f}%[/]"
             ),
             (
-                f"[#94a3b8]Cost:[/] {node.total_cost:,.1f}  [#475569]│[/]  "
-                f"[#94a3b8]Time:[/] {node.inclusive_time_ms:.2f}ms total ({node.exclusive_time_ms:.2f}ms self)  [#475569]│[/]  "
-                f"[#94a3b8]Rows:[/] {_compact_num(node.total_actual_rows)}/{_compact_num(node.plan_rows)}  [#475569]│[/]  "
-                f"[#94a3b8]Buf:[/] {node.shared_hit_blocks:,} hit / {node.shared_read_blocks:,} read"
+                f"[#a1a1aa]Cost:[/] {node.total_cost:,.1f}  [#27272a]│[/]  "
+                f"[#a1a1aa]Time:[/] {node.inclusive_time_ms:.2f}ms total ({node.exclusive_time_ms:.2f}ms self)  [#27272a]│[/]  "
+                f"[#a1a1aa]Rows:[/] {_compact_num(node.total_actual_rows)}/{_compact_num(node.plan_rows)}  [#27272a]│[/]  "
+                f"[#a1a1aa]Buf:[/] {node.shared_hit_blocks:,} hit / {node.shared_read_blocks:,} read"
             ),
         ]
         details: list[str] = []
         if node.index_cond:
-            details.append(f"[#34d399]Index Cond:[/] {escape(_truncate(node.index_cond, 62))}")
+            details.append(f"[#22c55e]Index Cond:[/] {escape(_truncate(node.index_cond, 62))}")
         if node.filter:
-            details.append(f"[#fbbf24]Filter:[/] {escape(_truncate(node.filter, 62))}")
+            details.append(f"[#f59e0b]Filter:[/] {escape(_truncate(node.filter, 62))}")
         if node.hash_cond:
-            details.append(f"[#c084fc]Hash Cond:[/] {escape(_truncate(node.hash_cond, 62))}")
+            details.append(f"[#a78bfa]Hash Cond:[/] {escape(_truncate(node.hash_cond, 62))}")
         if node.sort_key:
             details.append(f"[#38bdf8]Sort Key:[/] {escape(_truncate(', '.join(node.sort_key), 50))}")
         if node.rows_removed_by_filter:
-            details.append(f"[#fb7185]Rows Removed:[/] {node.rows_removed_by_filter:,}")
+            details.append(f"[#f43f5e]Rows Removed:[/] {node.rows_removed_by_filter:,}")
 
         if details:
-            lines.append("  [#475569]·[/]  ".join(details[:2]))
+            lines.append("  [#3f3f46]·[/]  ".join(details[:2]))
             if len(details) > 2:
-                lines.append("  [#475569]·[/]  ".join(details[2:4]))
+                lines.append("  [#3f3f46]·[/]  ".join(details[2:4]))
         else:
-            lines.append("[#64748b]Use ↑ / ↓ arrows in Execution Plan tree to inspect any operator node.[/]")
+            lines.append("[#71717a]Use ↑ / ↓ arrows in Execution Plan tree to inspect any operator node.[/]")
 
         self.query_one("#node-inspector", Static).update("\n".join(lines))
 
@@ -445,15 +511,19 @@ class PgOptApp(App[None]):
 
         def _fmt(node: PlanNode) -> str:
             share = (node.exclusive_time_ms / total_ms) * 100.0 if plan.analyzed else 0.0
-            color = "#fb7185" if share >= 40.0 else ("#fbbf24" if share >= 15.0 else "#34d399")
+            color = "#f43f5e" if share >= 40.0 else ("#f59e0b" if share >= 15.0 else "#22c55e")
             filled = max(1, min(6, round(share / 100.0 * 6))) if share > 1.0 else 0
             bar = "█" * filled + "░" * (6 - filled)
-            target = f" [#94a3b8]on[/] [bold #f8fafc]{escape(node.relation_name)}[/]" if node.relation_name else ""
+            target = (
+                f" [#a1a1aa]on[/] [bold #ffffff]{escape(node.relation_name)}[/]"
+                if node.relation_name
+                else ""
+            )
             idx = f" [#38bdf8]({escape(node.index_name)})[/]" if node.index_name else ""
             return (
-                f"[{color}]{bar}[/] [bold #f8fafc]{escape(node.node_type)}[/]{target}{idx}  "
+                f"[{color}]{bar}[/] [bold #f4f4f5]{escape(node.node_type)}[/]{target}{idx}  "
                 f"[{color}]{node.exclusive_time_ms:.1f}ms ({share:.0f}%)[/]  "
-                f"[#64748b]rows {_compact_num(node.total_actual_rows)}/{_compact_num(node.plan_rows)}[/]"
+                f"[#71717a]rows {_compact_num(node.total_actual_rows)}/{_compact_num(node.plan_rows)}[/]"
             )
 
         hottest_tree_node = tree.root
@@ -479,12 +549,13 @@ class PgOptApp(App[None]):
             self._render_node_inspector(hottest_tree_node.data)
 
     def _apply_analysis(self, report: AnalysisReport) -> None:
+        self._last_optimized_sql = report.optimized_sql
         plan = report.plan
         exec_ms = f"{plan.execution_time_ms:.2f} ms" if plan.execution_time_ms is not None else "n/a"
         exec_color = (
-            "#fb7185"
+            "#f43f5e"
             if (plan.execution_time_ms or 0.0) >= 50.0
-            else ("#fbbf24" if (plan.execution_time_ms or 0.0) >= 10.0 else "#34d399")
+            else ("#f59e0b" if (plan.execution_time_ms or 0.0) >= 10.0 else "#22c55e")
         )
         self.query_one("#kpi-exec", Static).update(_kpi_markup("EXECUTION", exec_ms, exec_color))
         self.query_one("#kpi-cost", Static).update(
@@ -492,13 +563,13 @@ class PgOptApp(App[None]):
         )
         total_buf = plan.total_shared_hit_blocks + plan.total_shared_read_blocks
         self.query_one("#kpi-buf", Static).update(
-            _kpi_markup("BUFFERS", f"{total_buf:,} blks", "#c084fc")
+            _kpi_markup("BUFFERS", f"{total_buf:,} blks", "#a78bfa")
         )
         self.query_one("#kpi-diag", Static).update(
             _kpi_markup(
                 "DIAGNOSTICS",
                 f"{len(report.findings)} warn · {len(report.index_recommendations)} idx",
-                "#fbbf24" if report.findings else "#34d399",
+                "#f59e0b" if report.findings else "#22c55e",
             )
         )
         self._populate_plan_tree(plan)
@@ -510,43 +581,46 @@ class PgOptApp(App[None]):
             log.write("[bold #38bdf8]▸ DIAGNOSTIC FINDINGS[/]")
             for f in report.findings:
                 log.write(
-                    f"  {_sev_badge(f.severity)}  [bold #f8fafc]{escape(f.rule_id)}[/]  "
-                    f"[#94a3b8]{escape(f.message)}[/]"
+                    f"  {_sev_badge(f.severity)}  [bold #f4f4f5]{escape(f.rule_id)}[/]  "
+                    f"[#a1a1aa]{escape(f.message)}[/]"
                 )
             log.write("")
 
         if report.rewrites or report.optimized_sql:
-            log.write("[bold #fbbf24]▸ SQL REWRITES[/]")
+            log.write("[bold #f59e0b]▸ SQL REWRITES[/]")
             for rw in report.rewrites:
-                log.write(f"  [bold #f8fafc]{escape(rw.title)}[/]  [#64748b]({escape(rw.rule_id)})[/]")
-                log.write(f"  [#94a3b8]{escape(rw.rationale)}[/]")
+                log.write(
+                    f"  [bold #ffffff]{escape(rw.title)}[/]  [#71717a]({escape(rw.rule_id)})[/]"
+                )
+                log.write(f"  [#a1a1aa]{escape(rw.rationale)}[/]")
                 if rw.caveat:
-                    log.write(f"  [#fbbf24]Note: {escape(rw.caveat)}[/]")
+                    log.write(f"  [#f59e0b]Note: {escape(rw.caveat)}[/]")
             if report.optimized_sql:
                 log.write("")
                 log.write(_sql_block(_format_sql_display(report.optimized_sql)))
+                log.write("  [#71717a]Tip: press Ctrl+L to load rewritten SQL into editor.[/]")
             log.write("")
 
         if report.index_recommendations:
-            log.write("[bold #34d399]▸ INDEX RECOMMENDATIONS[/]")
+            log.write("[bold #22c55e]▸ INDEX RECOMMENDATIONS[/]")
             for rec in report.index_recommendations:
                 badge = (
-                    f"[bold #34d399]HypoPG -{rec.cost_reduction_pct:.1f}%[/]"
+                    f"[bold #22c55e]HypoPG -{rec.cost_reduction_pct:.1f}%[/]"
                     if rec.hypopg_validated
-                    else "[#64748b]Unverified[/]"
+                    else "[#71717a]Unverified[/]"
                 )
                 log.write(
                     f"  [bold #38bdf8]{escape(rec.table)}[/]  {badge}  "
-                    f"[#94a3b8]{escape(rec.rationale)}[/]"
+                    f"[#a1a1aa]{escape(rec.rationale)}[/]"
                 )
                 log.write(_sql_block(rec.concurrent_ddl))
 
         if not (report.findings or report.rewrites or report.index_recommendations):
-            log.write("[bold #34d399]✓ No critical issues or index recommendations for this query.[/]")
+            log.write("[bold #22c55e]✓ No critical issues or index recommendations for this query.[/]")
 
         log.scroll_home(animate=False)
         self.query_one("#activity-status", Static).update(
-            f"[#34d399]✓ Analysis complete[/] [#64748b]· "
+            f"[#22c55e]✓ Analysis complete[/] [#71717a]· "
             f"{len(report.findings)} finding(s), {len(report.index_recommendations)} index rec(s)[/]"
         )
 
@@ -557,19 +631,19 @@ class PgOptApp(App[None]):
             else 0.0
         )
         self.query_one("#bench-kpi-speedup", Static).update(
-            _kpi_markup("SPEEDUP", f"{res.speedup:.2f}x", "#34d399" if res.speedup >= 1.5 else "#fbbf24")
+            _kpi_markup("SPEEDUP", f"{res.speedup:.2f}x", "#22c55e" if res.speedup >= 1.5 else "#f59e0b")
         )
         self.query_one("#bench-kpi-buf", Static).update(
             _kpi_markup("BUFFERS", f"{-buf_drop:+.1f}%", "#38bdf8")
         )
         self.query_one("#bench-kpi-cost", Static).update(
-            _kpi_markup("COST DROP", f"-{res.cost_reduction_pct:.1f}%", "#c084fc")
+            _kpi_markup("COST DROP", f"-{res.cost_reduction_pct:.1f}%", "#a78bfa")
         )
         self.query_one("#bench-kpi-equiv", Static).update(
             _kpi_markup(
                 "EQUIVALENCE",
                 "✓ EXACT" if res.results_equivalent else "✕ MISMATCH",
-                "#34d399" if res.results_equivalent else "#fb7185",
+                "#22c55e" if res.results_equivalent else "#f43f5e",
             )
         )
 
@@ -597,27 +671,27 @@ class PgOptApp(App[None]):
         b_blocks = max(1, round((res.before.median_ms / max_ms) * 26))
         a_blocks = max(1, round((res.after.median_ms / max_ms) * 26))
         log.write("[bold #38bdf8]▸ LATENCY COMPARISON[/]")
-        log.write(f"  [#94a3b8]Before[/]  [#fb7185]{'█' * b_blocks}[/]  [bold #f8fafc]{res.before.median_ms:.2f} ms[/]")
-        log.write(f"  [#94a3b8]After [/]  [#34d399]{'█' * a_blocks}[/]  [bold #34d399]{res.after.median_ms:.2f} ms[/]  [#64748b]({res.speedup:.2f}x faster)[/]")
+        log.write(f"  [#a1a1aa]Before[/]  [#f43f5e]{'█' * b_blocks}[/]  [bold #ffffff]{res.before.median_ms:.2f} ms[/]")
+        log.write(f"  [#a1a1aa]After [/]  [#22c55e]{'█' * a_blocks}[/]  [bold #22c55e]{res.after.median_ms:.2f} ms[/]  [#71717a]({res.speedup:.2f}x faster)[/]")
         log.write("")
 
-        log.write("[bold #c084fc]▸ APPLIED ACTIONS[/]")
+        log.write("[bold #a78bfa]▸ APPLIED ACTIONS[/]")
         if res.applied_actions:
             for action in res.applied_actions:
-                log.write(f"  [#34d399]•[/] [#e2e8f0]{escape(action)}[/]")
+                log.write(f"  [#22c55e]•[/] [#f4f4f5]{escape(action)}[/]")
         else:
-            log.write("  [#64748b]• None (baseline plan kept)[/]")
-        log.write(f"  [#64748b]Equivalence: {escape(res.equivalence_note)}[/]")
+            log.write("  [#71717a]• None (baseline plan kept)[/]")
+        log.write(f"  [#71717a]Equivalence: {escape(res.equivalence_note)}[/]")
 
         if res.optimized_sql != res.original_sql:
             log.write("")
-            log.write("[bold #34d399]▸ OPTIMIZED SQL EXECUTED[/]")
+            log.write("[bold #22c55e]▸ OPTIMIZED SQL EXECUTED[/]")
             log.write(_sql_block(_format_sql_display(res.optimized_sql)))
 
         log.scroll_home(animate=False)
         self.query_one("#tabs", TabbedContent).active = "tab-bench"
         self.query_one("#activity-status", Static).update(
-            f"[#34d399]✓ Benchmark complete[/] [#64748b]· {res.speedup:.2f}x "
+            f"[#22c55e]✓ Benchmark complete[/] [#71717a]· {res.speedup:.2f}x "
             f"({res.before.median_ms:.2f}ms → {res.after.median_ms:.2f}ms)[/]"
         )
 
@@ -628,13 +702,13 @@ class PgOptApp(App[None]):
             "UNINDEXED_FOREIGN_KEY": sum(1 for f in findings if f.rule_id == "UNINDEXED_FOREIGN_KEY"),
         }
         self.query_one("#audit-kpi-redundant", Static).update(
-            _kpi_markup("REDUNDANT", str(counts["REDUNDANT_INDEX"]), "#fbbf24" if counts["REDUNDANT_INDEX"] else "#34d399")
+            _kpi_markup("REDUNDANT", str(counts["REDUNDANT_INDEX"]), "#f59e0b" if counts["REDUNDANT_INDEX"] else "#22c55e")
         )
         self.query_one("#audit-kpi-unused", Static).update(
-            _kpi_markup("UNUSED", str(counts["UNUSED_INDEX"]), "#fbbf24" if counts["UNUSED_INDEX"] else "#34d399")
+            _kpi_markup("UNUSED", str(counts["UNUSED_INDEX"]), "#f59e0b" if counts["UNUSED_INDEX"] else "#22c55e")
         )
         self.query_one("#audit-kpi-fk", Static).update(
-            _kpi_markup("UNINDEXED FKS", str(counts["UNINDEXED_FOREIGN_KEY"]), "#fb7185" if counts["UNINDEXED_FOREIGN_KEY"] else "#34d399")
+            _kpi_markup("UNINDEXED FKS", str(counts["UNINDEXED_FOREIGN_KEY"]), "#f43f5e" if counts["UNINDEXED_FOREIGN_KEY"] else "#22c55e")
         )
 
         table = self.query_one("#audit-table", DataTable)
@@ -657,14 +731,14 @@ class PgOptApp(App[None]):
             log.write("")
             for f in findings:
                 log.write(
-                    f"{_sev_badge(f.severity)}  [bold #f8fafc]{escape(f.table or 'schema')}[/] "
-                    f"[#94a3b8]{escape(f.message)}[/]"
+                    f"{_sev_badge(f.severity)}  [bold #ffffff]{escape(f.table or 'schema')}[/] "
+                    f"[#a1a1aa]{escape(f.message)}[/]"
                 )
         else:
-            log.write("[#34d399]✓ No redundant, unused, or unindexed FK issues found.[/]")
+            log.write("[#22c55e]✓ No redundant, unused, or unindexed FK issues found.[/]")
 
         log.scroll_home(animate=False)
         self.query_one("#tabs", TabbedContent).active = "tab-audit"
         self.query_one("#activity-status", Static).update(
-            f"[#34d399]✓ Audit complete[/] [#64748b]· {len(findings)} catalog finding(s)[/]"
+            f"[#22c55e]✓ Audit complete[/] [#71717a]· {len(findings)} catalog finding(s)[/]"
         )

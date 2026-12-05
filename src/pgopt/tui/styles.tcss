@@ -1,22 +1,21 @@
 * {
-    scrollbar-color: #1e293b;
+    scrollbar-color: #27272a;
     scrollbar-color-hover: #38bdf8;
-    scrollbar-background: #0d1320;
+    scrollbar-background: #000000;
     scrollbar-size-vertical: 1;
     scrollbar-size-horizontal: 0;
 }
 
 Screen {
-    background: #0b0f17;
-    color: #e2e8f0;
-    scrollbar-background: #0b0f17;
+    background: #000000;
+    color: #f4f4f5;
 }
 
 #topbar {
-    height: 3;
+    height: 2;
     padding: 0 2;
-    background: #111827;
-    border-bottom: solid #1e293b;
+    background: #000000;
+    border-bottom: solid #18181b;
     align: left middle;
 }
 
@@ -27,12 +26,13 @@ Screen {
 #status-badge {
     width: 1fr;
     content-align: right middle;
-    color: #94a3b8;
+    color: #71717a;
 }
 
 #workspace {
     height: 1fr;
     padding: 1 2 0 2;
+    background: #000000;
 }
 
 #left-pane {
@@ -42,9 +42,9 @@ Screen {
 
 #scenario-box {
     height: auto;
-    background: #111827;
-    border: round #1e293b;
-    border-title-color: #94a3b8;
+    background: #070709;
+    border: round #222228;
+    border-title-color: #71717a;
     border-title-style: bold;
     padding: 0 1;
     margin-bottom: 1;
@@ -57,34 +57,36 @@ Screen {
 
 #scenario-select {
     width: 100%;
-    background: #0d1320;
-    color: #e2e8f0;
+    background: #000000;
+    color: #f4f4f5;
     border: none;
 }
 
 #scenario-select > SelectCurrent {
-    background: #0d1320;
-    color: #f8fafc;
+    background: #000000;
+    color: #ffffff;
     border: none;
 }
 
 #scenario-desc {
     height: auto;
-    color: #94a3b8;
+    color: #a1a1aa;
     padding-top: 1;
 }
 
 #sql-editor {
     height: 1fr;
-    background: #0d1320;
-    border: round #1e293b;
-    border-title-color: #94a3b8;
+    background: #000000;
+    border: round #222228;
+    border-title-color: #71717a;
     border-title-style: bold;
+    border-subtitle-color: #52525b;
 }
 
 #sql-editor:focus {
     border: round #38bdf8;
     border-title-color: #38bdf8;
+    border-subtitle-color: #a1a1aa;
 }
 
 #action-row {
@@ -95,47 +97,62 @@ Screen {
 
 #action-row Button {
     height: 1;
-    min-width: 10;
+    min-width: 9;
     padding: 0 2;
     margin-right: 1;
     border: none;
 }
 
 .btn-primary {
-    background: #0369a1;
-    color: #f0f9ff;
+    background: #0284c7;
+    color: #ffffff;
     text-style: bold;
 }
 
 .btn-primary:hover {
-    background: #0284c7;
+    background: #0ea5e9;
+}
+
+.btn-primary:disabled {
+    background: #18181b;
+    color: #52525b;
 }
 
 .btn-success {
-    background: #047857;
-    color: #ecfdf5;
+    background: #15803d;
+    color: #ffffff;
     text-style: bold;
 }
 
 .btn-success:hover {
-    background: #059669;
+    background: #16a34a;
+}
+
+.btn-success:disabled {
+    background: #18181b;
+    color: #52525b;
 }
 
 .btn-subtle {
-    background: #1e293b;
-    color: #cbd5e1;
+    background: #18181b;
+    color: #d4d4d8;
 }
 
 .btn-subtle:hover {
-    background: #334155;
-    color: #f8fafc;
+    background: #27272a;
+    color: #ffffff;
+}
+
+.btn-subtle:disabled {
+    background: #18181b;
+    color: #52525b;
 }
 
 #activity-status {
     height: 2;
     margin-top: 1;
     padding: 0 1;
-    color: #94a3b8;
+    color: #71717a;
 }
 
 #right-pane {
@@ -148,16 +165,16 @@ TabbedContent {
 }
 
 Tabs {
-    background: #0b0f17;
+    background: #000000;
 }
 
 Tab {
-    color: #64748b;
+    color: #71717a;
     padding: 0 2;
 }
 
 Tab:hover {
-    color: #cbd5e1;
+    color: #d4d4d8;
 }
 
 Tab.-active {
@@ -167,11 +184,12 @@ Tab.-active {
 
 Underline > .underline--bar {
     color: #38bdf8;
-    background: #1e293b;
+    background: #18181b;
 }
 
 TabPane {
     padding: 1 0 0 0;
+    background: #000000;
 }
 
 .kpi-row {
@@ -182,8 +200,8 @@ TabPane {
 .kpi-card {
     width: 1fr;
     height: 4;
-    background: #111827;
-    border: round #1e293b;
+    background: #070709;
+    border: round #222228;
     padding: 0 1;
     margin-right: 1;
     content-align: left middle;
@@ -195,9 +213,9 @@ TabPane {
 
 #plan-tree {
     height: 1fr;
-    background: #0d1320;
-    border: round #1e293b;
-    border-title-color: #94a3b8;
+    background: #000000;
+    border: round #222228;
+    border-title-color: #71717a;
     border-title-style: bold;
     padding: 0 1;
     overflow-x: hidden;
@@ -208,22 +226,36 @@ TabPane {
     border-title-color: #38bdf8;
 }
 
+Tree > .tree--guides {
+    color: #27272a;
+}
+
+Tree > .tree--guides-selected {
+    color: #38bdf8;
+}
+
+Tree > .tree--cursor {
+    background: #0c1929;
+    color: #f4f4f5;
+    text-style: bold;
+}
+
 #node-inspector {
     height: 7;
     margin-top: 1;
-    background: #111827;
-    border: round #1e293b;
-    border-title-color: #94a3b8;
+    background: #070709;
+    border: round #222228;
+    border-title-color: #71717a;
     border-title-style: bold;
     padding: 0 1;
-    color: #cbd5e1;
+    color: #d4d4d8;
 }
 
 #recos-log {
     height: 1fr;
-    background: #0d1320;
-    border: round #1e293b;
-    border-title-color: #94a3b8;
+    background: #000000;
+    border: round #222228;
+    border-title-color: #71717a;
     border-title-style: bold;
     padding: 1 1;
     overflow-x: hidden;
@@ -236,9 +268,9 @@ TabPane {
 
 #bench-table {
     height: 8;
-    background: #0d1320;
-    border: round #1e293b;
-    border-title-color: #94a3b8;
+    background: #000000;
+    border: round #222228;
+    border-title-color: #71717a;
     border-title-style: bold;
     margin-bottom: 1;
     overflow-x: hidden;
@@ -246,9 +278,9 @@ TabPane {
 
 #bench-log {
     height: 1fr;
-    background: #0d1320;
-    border: round #1e293b;
-    border-title-color: #94a3b8;
+    background: #000000;
+    border: round #222228;
+    border-title-color: #71717a;
     border-title-style: bold;
     padding: 0 1;
     overflow-x: hidden;
@@ -256,9 +288,9 @@ TabPane {
 
 #audit-table {
     height: 10;
-    background: #0d1320;
-    border: round #1e293b;
-    border-title-color: #94a3b8;
+    background: #000000;
+    border: round #222228;
+    border-title-color: #71717a;
     border-title-style: bold;
     margin-bottom: 1;
     overflow-x: hidden;
@@ -266,51 +298,51 @@ TabPane {
 
 #audit-log {
     height: 1fr;
-    background: #0d1320;
-    border: round #1e293b;
-    border-title-color: #94a3b8;
+    background: #000000;
+    border: round #222228;
+    border-title-color: #71717a;
     border-title-style: bold;
     padding: 0 1;
     overflow-x: hidden;
 }
 
 DataTable {
-    background: #0d1320;
-    color: #e2e8f0;
+    background: #000000;
+    color: #f4f4f5;
 }
 
 DataTable > .datatable--header {
-    background: #111827;
+    background: #070709;
     color: #38bdf8;
     text-style: bold;
 }
 
 DataTable > .datatable--even-row {
-    background: #0d1320;
+    background: #000000;
 }
 
 DataTable > .datatable--odd-row {
-    background: #111827;
+    background: #070709;
 }
 
 DataTable > .datatable--cursor {
-    background: #1e3a5f;
-    color: #f8fafc;
+    background: #0c1929;
+    color: #ffffff;
 }
 
 Footer {
-    background: #111827;
-    color: #94a3b8;
+    background: #070709;
+    color: #71717a;
     height: 1;
 }
 
 FooterKey > .footer-key--key {
-    background: #1e293b;
+    background: #18181b;
     color: #38bdf8;
     text-style: bold;
 }
 
 FooterKey > .footer-key--description {
-    background: #111827;
-    color: #94a3b8;
+    background: #070709;
+    color: #a1a1aa;
 }
