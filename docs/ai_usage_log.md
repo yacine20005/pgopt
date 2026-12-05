@@ -11,12 +11,15 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 ## 2. Identification des parties concernées
 - **Phase 0 (Infrastructure & squelette)** : préparation du dépôt Git, configuration Docker (`PostgreSQL 16` + `hypopg`), `pyproject.toml`, squelette Python et tests smoke.
 - **Phase 1 (Base automobile BCNF, générateur & scénarios)** : modélisation du schéma normalisé (`schema.sql`), générateur déterministe (`seed.py`), suite de 12 scénarios (`scenarios.py`), commande CLI `pgopt seed`, tests unitaires et d'intégration.
+- **Phase 2 (Cœur `EXPLAIN` & Inspecteur de catalogue)** : modèles de domaine (`models.py`), exécution sécurisée `READ ONLY`/`ROLLBACK` (`db.py`), parseur récursif `EXPLAIN JSON` (`plan/parser.py`), règles heuristiques d'analyse de plan (`plan/rules.py`) et inspecteur/auditeur du catalogue PostgreSQL (`catalog/inspector.py`).
 
 ## 3. Nature de l'utilisation
 - Audit structuré des supports de cours du semestre (`BDD/`) et analyse des exigences du sujet n°9.
 - Proposition et comparaison d'options d'architecture (moteur déterministe `EXPLAIN JSON` + AST `sqlglot` + catalogue PostgreSQL + `HypoPG` ; CLI `Rich` + TUI `Textual` ; schéma automobile BCNF).
 - Génération du squelette initial, du schéma BCNF, du générateur `generate_series` et des tests de vérification.
 - Diagnostic d'un goulot d'étranglement lors du peuplement initial de `sales` (boucle imbriquée évitée via paramètre scalaire permettant un *Hash Join* : chargement `medium` de 1 030 255 lignes ramené à 6,10 s).
+- Implémentation du parseur `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` (calcul du temps exclusif, *Q-Error* par boucle, agrégation correcte des buffers racine), de 7 règles diagnostiques (`SEQ_SCAN_LARGE_TABLE`, `CARDINALITY_MISESTIMATION`, `EXTERNAL_DISK_SORT`, etc.) et de l'audit d'index (`REDUNDANT_INDEX`, `UNUSED_INDEX`, `UNINDEXED_FOREIGN_KEY`).
+- Correction du scénario S11 sur la table feuille `maintenance_records` : le `DELETE` de nettoyage sur la table parent `vehicles` déclenchait des scans séquentiels répétés sur les clés étrangères non indexées de `sales` et `maintenance_records` (illustration concrète de la règle `UNINDEXED_FOREIGN_KEY`).
 
 ## 4. Principaux prompts et décisions validées
 1. *Exploration & cadrage* : analyse du sujet n°9 dans `Projet.pdf` et des cours du semestre (SQL, Normalisation, Transactions, Distribuées/Embarquées, PL/SQL, JDBC, Floues) pour identifier les ponts théoriques à valoriser.
@@ -30,6 +33,9 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
    - Convention linguistique demandée par l'étudiant : code, commentaires, docstrings, CLI et README en anglais ; livrables académiques (rapport LaTeX, Beamer, documentation d'architecture, journal IA) en français.
    - Démarrage autonome de Docker Desktop déjà présent sur le poste (`open -g -a Docker`) et choix du port hôte `5433` pour cohabiter sans conflit avec le serveur PostgreSQL 18 natif sur `5432`.
    - Migration vers un runtime Docker 100 % CLI (`colima 0.10.3` + `lima 2.3.0` via Homebrew) pour piloter PostgreSQL 16.16 (`hypopg 1.4.5`, `pg_trgm 1.6`, `pg_stat_statements 1.10`) sans lancer l'interface graphique Docker Desktop, puis validation du peuplement `medium` (1 030 255 lignes en 5,89 s).
+5. *Exécution Phase 2* :
+   - Encapsulation d'`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` sous `SET LOCAL TRANSACTION READ ONLY` + `statement_timeout` + `ROLLBACK` systématique.
+   - Validation de l'ensemble de la Phase 2 via 18 tests (`pytest tests/unit tests/integration/test_phase2_live.py` : 18 passed en 0,73 s sur la base `medium`) et `ruff check`.
 
 ## 5. Références documentaires
 - Boubaker Daachi, *Projets en bases de données avancées — Sujet n°9*, Université Paris 8, UFR MITSIC, Master 1 Informatique (2026/2027).

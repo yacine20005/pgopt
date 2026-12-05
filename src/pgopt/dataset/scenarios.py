@@ -144,27 +144,27 @@ SCENARIOS: tuple[Scenario, ...] = (
         title="Stale planner statistics causing cardinality misestimation",
         category="statistics",
         description=(
-            "Bulk insert of 'maintenance' rows without ANALYZE triggers severe Q-Error."
+            "Bulk insert of 'timing_belt' rows into maintenance_records without ANALYZE "
+            "triggers severe Q-Error."
         ),
         sql=(
-            "SELECT v.id, v.vin, d.city FROM vehicles v "
-            "JOIN dealerships d ON v.dealership_id = d.id "
-            "WHERE v.status = 'maintenance' AND v.model_year = 2026;"
+            "SELECT m.id, v.vin, m.cost_eur FROM maintenance_records m "
+            "JOIN vehicles v ON m.vehicle_id = v.id "
+            "WHERE m.service_type = 'timing_belt' AND m.service_date >= DATE '2026-11-01';"
         ),
         setup_sql=(
-            "ALTER TABLE vehicles SET (autovacuum_enabled = false);",
+            "ALTER TABLE maintenance_records SET (autovacuum_enabled = false);",
             (
-                "INSERT INTO vehicles (vin, model_id, dealership_id, model_year, mileage_km, "
-                "price_eur, status, listed_at, description) "
-                "SELECT 'STALE' || lpad(g::text, 12, '0'), 1 + (g % 150), 1 + (g % 40), "
-                "2026, 12000, 29500.00, 'maintenance', TIMESTAMP '2026-10-01 10:00:00', "
-                "'Stale-statistics test batch' FROM generate_series(1, 25000) AS g;"
+                "INSERT INTO maintenance_records (vehicle_id, service_date, service_type, "
+                "cost_eur, mileage_at_service, notes) "
+                "SELECT 1 + (g % 15000), DATE '2026-11-15', 'timing_belt', 650.00, 95000, "
+                "'Stale-statistics test batch' FROM generate_series(1, 50000) AS g;"
             ),
         ),
         teardown_sql=(
-            "DELETE FROM vehicles WHERE vin LIKE 'STALE%';",
-            "ALTER TABLE vehicles RESET (autovacuum_enabled);",
-            "ANALYZE vehicles;",
+            "DELETE FROM maintenance_records WHERE notes = 'Stale-statistics test batch';",
+            "ALTER TABLE maintenance_records RESET (autovacuum_enabled);",
+            "ANALYZE maintenance_records;",
         ),
     ),
     Scenario(
