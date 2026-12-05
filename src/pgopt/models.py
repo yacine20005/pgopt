@@ -196,3 +196,19 @@ class RewriteRecommendation:
     original_sql: str
     rewritten_sql: str
     severity: Severity = "medium"
+    auto_apply: bool = True
+    caveat: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisReport:
+    """Complete diagnostic report returned by pgopt.analyzer.analyze_query."""
+
+    sql: str
+    plan: ExecutionPlan
+    findings: list[Finding]
+    rewrites: list[RewriteRecommendation]
+    optimized_sql: str | None
+    index_recommendations: list[IndexRecommendation]
+    hypopg_used: bool
+    tables_inspected: dict[str, TableInfo] = field(default_factory=dict)

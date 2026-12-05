@@ -11,7 +11,8 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 ## 2. Identification des parties concernées
 - **Phase 0 (Infrastructure & squelette)** : préparation du dépôt Git, configuration Docker (`PostgreSQL 16` + `hypopg`), `pyproject.toml`, squelette Python et tests smoke.
 - **Phase 1 (Base automobile BCNF, générateur & scénarios)** : modélisation du schéma normalisé (`schema.sql`), générateur déterministe (`seed.py`), suite de 12 scénarios (`scenarios.py`), commande CLI `pgopt seed`, tests unitaires et d'intégration.
-- **Phase 2 (Cœur `EXPLAIN` & Inspecteur de catalogue)** : modèles de domaine (`models.py`), exécution sécurisée `READ ONLY`/`ROLLBACK` (`db.py`), parseur récursif `EXPLAIN JSON` (`plan/parser.py`), règles heuristiques d'analyse de plan (`plan/rules.py`) et inspecteur/auditeur du catalogue PostgreSQL (`catalog/inspector.py`).
+- **Phase 2 (Cœur `EXPLAIN` & Inspecteur de catalogue)** : modèles de domaine (`models.py`, refactorisés en Pydantic v2), exécution sécurisée `READ ONLY`/`ROLLBACK` (`db.py`), parseur `EXPLAIN JSON` (`plan/parser.py`), règles heuristiques d'analyse de plan (`plan/rules.py`) et inspecteur/auditeur du catalogue PostgreSQL (`catalog/inspector.py`).
+- **Phase 3 (Analyseur AST `sqlglot`, `Index Advisor`, `HypoPG` & orchestrateur)** : extracteur AST (`sql_analysis/extractor.py`), réécritures déterministes (`sql_analysis/rewriter.py`), conseiller d'index (`catalog/index_advisor.py`), validation hypothétique `HypoPG` (`catalog/hypopg.py`) et orchestrateur unifié (`analyzer.py`).
 
 ## 3. Nature de l'utilisation
 - Audit structuré des supports de cours du semestre (`BDD/`) et analyse des exigences du sujet n°9.
@@ -20,6 +21,8 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 - Diagnostic d'un goulot d'étranglement lors du peuplement initial de `sales` (boucle imbriquée évitée via paramètre scalaire permettant un *Hash Join* : chargement `medium` de 1 030 255 lignes ramené à 6,10 s).
 - Implémentation du parseur `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` (calcul du temps exclusif, *Q-Error* par boucle, agrégation correcte des buffers racine), de 7 règles diagnostiques (`SEQ_SCAN_LARGE_TABLE`, `CARDINALITY_MISESTIMATION`, `EXTERNAL_DISK_SORT`, etc.) et de l'audit d'index (`REDUNDANT_INDEX`, `UNUSED_INDEX`, `UNINDEXED_FOREIGN_KEY`).
 - Correction du scénario S11 sur la table feuille `maintenance_records` : le `DELETE` de nettoyage sur la table parent `vehicles` déclenchait des scans séquentiels répétés sur les clés étrangères non indexées de `sales` et `maintenance_records` (illustration concrète de la règle `UNINDEXED_FOREIGN_KEY`).
+- Refactoring du parseur `EXPLAIN JSON` avec Pydantic v2 (`PlanNode(BaseModel)`), réduisant `plan/parser.py` de 136 à 60 lignes.
+- Conception de l'extracteur/réécrivain AST (`sqlglot`), du conseiller d'index (ordonnancement E-R-S / E-S-R, index partiels sur MCV rares à faible cardinalité `n_distinct <= 20`, index couvrants `INCLUDE`, FK/jointures, GIN `pg_trgm`) et de la validation instantanée via `HypoPG` avec repli propre.
 
 ## 4. Principaux prompts et décisions validées
 1. *Exploration & cadrage* : analyse du sujet n°9 dans `Projet.pdf` et des cours du semestre (SQL, Normalisation, Transactions, Distribuées/Embarquées, PL/SQL, JDBC, Floues) pour identifier les ponts théoriques à valoriser.
@@ -36,6 +39,10 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 5. *Exécution Phase 2* :
    - Encapsulation d'`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` sous `SET LOCAL TRANSACTION READ ONLY` + `statement_timeout` + `ROLLBACK` systématique.
    - Validation de l'ensemble de la Phase 2 via 18 tests (`pytest tests/unit tests/integration/test_phase2_live.py` : 18 passed en 0,73 s sur la base `medium`) et `ruff check`.
+   - Simplification du parseur via Pydantic v2 (`3abbc4a`, 18 tests au vert en 1,48 s).
+6. *Exécution Phase 3* :
+   - Validation de la chaîne complète `analyze_query` sur les scénarios S01 à S10 (base `medium`, 1 030 255 lignes) : réductions de coût `HypoPG` mesurées de `-38.26%` (S10) à `-99.96%` (S03), avec conservation des recommandations `GIN pg_trgm` (S08) et test du mode sans `HypoPG`.
+   - 38 tests unitaires et d'intégration passés en 1,55 s et `ruff check` sans erreur.
 
 ## 5. Références documentaires
 - Boubaker Daachi, *Projets en bases de données avancées — Sujet n°9*, Université Paris 8, UFR MITSIC, Master 1 Informatique (2026/2027).

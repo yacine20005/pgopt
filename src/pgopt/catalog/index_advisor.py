@@ -1,0 +1,312 @@
+"""Catalog-aware SQL index advisor (E-R-S ordering, partial, covering, FK, and GIN trigram)."""
+
+from __future__ import annotations
+
+import re
+
+from pgopt.models import ColumnStats, ExecutionPlan, IndexRecommendation, TableInfo
+from pgopt.sql_analysis.extractor import PredicateInfo, QueryStructure
+
+_MIN_INDEX_TABLE_ROWS = 500
+
+
+def _sanitize_ident(name: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_]+", "_", name).strip("_").lower()
+
+
+def _effective_n_distinct(stats: ColumnStats | None, table_rows: int) -> float:
+    """Convert PostgreSQL pg_stats.n_distinct into an estimated distinct count."""
+    if stats is None:
+        return 1.0
+    if stats.n_distinct < 0:
+        return max(1.0, abs(stats.n_distinct) * max(table_rows, 1))
+    return max(1.0, stats.n_distinct)
+
+
+def _mcv_frequency(stats: ColumnStats | None, literal: str | None) -> float | None:
+    if stats is None or literal is None or not stats.most_common_vals:
+        return None
+    for val, freq in zip(stats.most_common_vals, stats.most_common_freqs, strict=False):
+        if val == literal:
+            return freq
+    return None
+
+
+def _format_where_literal(literal: str) -> str:
+    if re.fullmatch(r"-?\d+(?:\.\d+)?", literal):
+        return literal
+    escaped = literal.replace("'", "''")
+    return f"'{escaped}'"
+
+
+def _is_already_indexed(
+    table: TableInfo,
+    columns: tuple[str, ...],
+    include_columns: tuple[str, ...],
+    access_method: str,
+    where_clause: str | None,
+) -> bool:
+    """Return True if an existing index already covers the proposed index shape."""
+    for idx in table.indexes:
+        if not idx.is_valid or idx.access_method != access_method:
+            continue
+        if where_clause is None and idx.predicate is not None:
+            continue
+        if access_method == "gin":
+            if idx.key_columns == columns:
+                return True
+            continue
+        if idx.key_columns[: len(columns)] != columns:
+            continue
+        if include_columns:
+            covered = set(idx.key_columns) | set(idx.include_columns)
+            if not set(include_columns).issubset(covered):
+                continue
+        if where_clause is None or idx.predicate is not None:
+            return True
+    return False
+
+
+def _build_ddl(
+    table: str,
+    columns: tuple[str, ...],
+    *,
+    include_columns: tuple[str, ...] = (),
+    access_method: str = "btree",
+    where_clause: str | None = None,
+    desc_columns: set[str] | None = None,
+) -> tuple[str, str]:
+    """Return (standard_create_ddl, concurrent_create_ddl)."""
+    suffix_parts = [_sanitize_ident(table), *(_sanitize_ident(c) for c in columns)]
+    if include_columns:
+        suffix_parts.append("cov")
+    if where_clause:
+        suffix_parts.append("part")
+    if access_method != "btree":
+        suffix_parts.append(access_method)
+    idx_name = "idx_" + "_".join(suffix_parts)[:58]
+
+    if access_method == "gin":
+        col_list = ", ".join(f"{col} gin_trgm_ops" for col in columns)
+        using_clause = " USING gin"
+    else:
+        desc_set = desc_columns or set()
+        col_list = ", ".join(f"{col} DESC" if col in desc_set else col for col in columns)
+        using_clause = ""
+
+    inc_clause = f" INCLUDE ({', '.join(include_columns)})" if include_columns else ""
+    where_sql = f" WHERE {where_clause}" if where_clause else ""
+
+    ddl = f"CREATE INDEX {idx_name} ON {table}{using_clause} ({col_list}){inc_clause}{where_sql};"
+    concurrent_ddl = (
+        f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {idx_name} "
+        f"ON {table}{using_clause} ({col_list}){inc_clause}{where_sql};"
+    )
+    return ddl, concurrent_ddl
+
+
+def _add_candidate(
+    candidates: list[IndexRecommendation],
+    seen_ddls: set[str],
+    table_info: TableInfo,
+    columns: tuple[str, ...],
+    *,
+    include_columns: tuple[str, ...] = (),
+    access_method: str = "btree",
+    where_clause: str | None = None,
+    desc_columns: set[str] | None = None,
+    rationale: str,
+) -> None:
+    if not columns:
+        return
+    if _is_already_indexed(table_info, columns, include_columns, access_method, where_clause):
+        return
+    ddl, concurrent_ddl = _build_ddl(
+        table_info.name,
+        columns,
+        include_columns=include_columns,
+        access_method=access_method,
+        where_clause=where_clause,
+        desc_columns=desc_columns,
+    )
+    if ddl in seen_ddls:
+        return
+    seen_ddls.add(ddl)
+    candidates.append(
+        IndexRecommendation(
+            table=table_info.name,
+            columns=columns,
+            include_columns=include_columns,
+            access_method=access_method,
+            where_clause=where_clause,
+            ddl=ddl,
+            concurrent_ddl=concurrent_ddl,
+            rationale=rationale,
+        )
+    )
+
+
+def recommend_indexes(
+    query: QueryStructure,
+    plan: ExecutionPlan,
+    tables: dict[str, TableInfo],
+) -> list[IndexRecommendation]:
+    """Synthesize candidate indexes from query AST, plan nodes, and pg_stats metadata."""
+    del plan  # Plan node usage is validated downstream via HypoPG / execution checks.
+    candidates: list[IndexRecommendation] = []
+    seen_ddls: set[str] = set()
+
+    preds_by_table: dict[str, list[PredicateInfo]] = {}
+    for pred in query.predicates:
+        if pred.table:
+            preds_by_table.setdefault(pred.table, []).append(pred)
+
+    for table_name in sorted(set(query.tables.values())):
+        table_info = tables.get(table_name)
+        if table_info is None or table_info.estimated_rows < _MIN_INDEX_TABLE_ROWS:
+            continue
+
+        table_preds = preds_by_table.get(table_name, [])
+        eq_cols = list(
+            dict.fromkeys(p.column for p in table_preds if p.op in ("eq", "in"))
+        )
+        # Order equality columns by highest n_distinct first to narrow search space rapidly.
+        eq_cols.sort(
+            key=lambda c: -_effective_n_distinct(
+                table_info.column_stats.get(c), table_info.estimated_rows
+            )
+        )
+        range_cols = list(
+            dict.fromkeys(
+                p.column
+                for p in table_preds
+                if p.op in ("range", "like_prefix") and p.column not in eq_cols
+            )
+        )
+        order_items = [
+            o for o in query.order_by if o.table == table_name and o.column not in eq_cols
+        ]
+        order_cols = list(dict.fromkeys(o.column for o in order_items))
+        desc_cols = {o.column for o in order_items if o.descending}
+
+        # 1. Standard Equality -> Range -> Sort (E-R-S) composite B-tree
+        ers_cols = tuple(dict.fromkeys([*eq_cols, *range_cols, *order_cols]))
+        if ers_cols:
+            _add_candidate(
+                candidates,
+                seen_ddls,
+                table_info,
+                ers_cols,
+                desc_columns=desc_cols,
+                rationale=(
+                    "Composite B-tree ordered Equality -> Range -> Sort "
+                    f"({', '.join(ers_cols)}) using pg_stats selectivity."
+                ),
+            )
+
+        # 2. E-S-R alternative when ORDER BY + LIMIT can stop early in index order
+        if query.has_limit and eq_cols and range_cols and order_cols:
+            esr_cols = tuple(dict.fromkeys([*eq_cols, *order_cols, *range_cols]))
+            if esr_cols != ers_cols:
+                _add_candidate(
+                    candidates,
+                    seen_ddls,
+                    table_info,
+                    esr_cols,
+                    desc_columns=desc_cols,
+                    rationale=(
+                        "Limit-oriented Equality -> Sort -> Range index to satisfy ORDER BY "
+                        "and terminate after LIMIT rows."
+                    ),
+                )
+
+        # 3. Partial index on rare MCV value of a low-cardinality categorical column
+        for pred in table_preds:
+            if pred.op != "eq" or pred.literal_value is None:
+                continue
+            stats = table_info.column_stats.get(pred.column)
+            if stats is None or not (0 < stats.n_distinct <= 20):
+                continue
+            freq = _mcv_frequency(stats, pred.literal_value)
+            if freq is not None and freq <= 0.10:
+                where_expr = f"{pred.column} = {_format_where_literal(pred.literal_value)}"
+                other_cols = tuple(
+                    c for c in [*eq_cols, *range_cols, *order_cols] if c != pred.column
+                ) or (pred.column,)
+                _add_candidate(
+                    candidates,
+                    seen_ddls,
+                    table_info,
+                    other_cols,
+                    where_clause=where_expr,
+                    desc_columns=desc_cols,
+                    rationale=(
+                        f"Partial index for rare predicate `{where_expr}` "
+                        f"(~{freq * 100:.1f}% of rows in pg_stats): smaller index footprint."
+                    ),
+                )
+
+        # 4. Covering INCLUDE index for Index-Only Scan when query projects explicit columns
+        if not query.select_star and ers_cols:
+            proj = query.projected_columns.get(table_name, ())
+            extra_inc = tuple(c for c in proj if c not in ers_cols)
+            if 1 <= len(extra_inc) <= 4:
+                _add_candidate(
+                    candidates,
+                    seen_ddls,
+                    table_info,
+                    ers_cols,
+                    include_columns=extra_inc,
+                    desc_columns=desc_cols,
+                    rationale=(
+                        f"Covering index INCLUDE ({', '.join(extra_inc)}) to satisfy "
+                        "projection via Index-Only Scan without heap fetches."
+                    ),
+                )
+
+        # 5. Trigram GIN index for leading-wildcard LIKE / ILIKE
+        for pred in table_preds:
+            if pred.op == "like_leading":
+                _add_candidate(
+                    candidates,
+                    seen_ddls,
+                    table_info,
+                    (pred.column,),
+                    access_method="gin",
+                    rationale=(
+                        f"GIN trigram index (pg_trgm) accelerates leading-wildcard pattern "
+                        f"matching `{pred.raw_sql}` where standard B-tree cannot help."
+                    ),
+                )
+
+        # 6. Join / foreign-key index candidates
+        join_cols: list[str] = []
+        for jk in query.join_keys:
+            if jk.left_table == table_name and jk.left_col not in join_cols:
+                join_cols.append(jk.left_col)
+            if jk.right_table == table_name and jk.right_col not in join_cols:
+                join_cols.append(jk.right_col)
+
+        for jcol in join_cols:
+            _add_candidate(
+                candidates,
+                seen_ddls,
+                table_info,
+                (jcol,),
+                rationale=f"B-tree index on join key '{table_name}.{jcol}'.",
+            )
+            if eq_cols or range_cols:
+                combo = tuple(dict.fromkeys([*eq_cols, *range_cols, jcol]))
+                if len(combo) > 1:
+                    _add_candidate(
+                        candidates,
+                        seen_ddls,
+                        table_info,
+                        combo,
+                        rationale=(
+                            f"Composite filter + join key index ({', '.join(combo)}) on "
+                            f"'{table_name}'."
+                        ),
+                    )
+
+    return candidates
