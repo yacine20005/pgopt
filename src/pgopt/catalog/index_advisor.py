@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from pgopt.catalog.inspector import quote_ident
 from pgopt.models import ColumnStats, IndexRecommendation, TableInfo
 from pgopt.sql_analysis.extractor import PredicateInfo, QueryStructure
 
@@ -51,18 +52,32 @@ def _is_already_indexed(
     include_columns: tuple[str, ...],
     access_method: str,
     where_clause: str | None,
+    desc_columns: set[str] | None = None,
 ) -> bool:
     """Return True if an existing index already covers the proposed index shape."""
+    desc_set = desc_columns or set()
     for idx in table.indexes:
         if not idx.is_valid or idx.access_method != access_method:
             continue
         if where_clause is None and idx.predicate is not None:
             continue
         if access_method == "gin":
-            if idx.key_columns == columns:
+            if idx.key_columns == columns and (
+                not idx.definition or "gin_trgm_ops" in idx.definition.lower()
+            ):
                 return True
             continue
+        if idx.definition and "_pattern_ops" in idx.definition.lower():
+            continue
         if idx.key_columns[: len(columns)] != columns:
+            continue
+        if (
+            len(columns) > 1
+            and len(idx.indoption) >= len(columns)
+            and any(
+                bool(idx.indoption[i] & 1) != (col in desc_set) for i, col in enumerate(columns)
+            )
+        ):
             continue
         if include_columns:
             covered = set(idx.key_columns) | set(idx.include_columns)
@@ -94,18 +109,25 @@ def _build_ddl(
         suffix_parts.append("part")
     if access_method != "btree":
         suffix_parts.append(access_method)
-    idx_name = "idx_" + "_".join(suffix_parts)[:58]
+    idx_name = quote_ident("idx_" + "_".join(suffix_parts)[:58])
 
     if access_method == "gin":
-        col_list = ", ".join(f"{col} gin_trgm_ops" for col in columns)
+        col_list = ", ".join(f"{quote_ident(col)} gin_trgm_ops" for col in columns)
         using_clause = " USING gin"
     else:
         desc_set = desc_columns or set()
-        col_list = ", ".join(f"{col} DESC" if col in desc_set else col for col in columns)
+        col_list = ", ".join(
+            f"{quote_ident(col)} DESC" if col in desc_set else quote_ident(col)
+            for col in columns
+        )
         using_clause = ""
 
-    qualified_table = f"{schema}.{table}" if schema != "public" else table
-    inc_clause = f" INCLUDE ({', '.join(include_columns)})" if include_columns else ""
+    quoted_table = quote_ident(table)
+    qualified_table = (
+        f"{quote_ident(schema)}.{quoted_table}" if schema != "public" else quoted_table
+    )
+    inc_list = ", ".join(quote_ident(col) for col in include_columns)
+    inc_clause = f" INCLUDE ({inc_list})" if include_columns else ""
     where_sql = f" WHERE {where_clause}" if where_clause else ""
 
     ddl = (
@@ -133,7 +155,14 @@ def _add_candidate(
 ) -> None:
     if not columns:
         return
-    if _is_already_indexed(table_info, columns, include_columns, access_method, where_clause):
+    if _is_already_indexed(
+        table_info,
+        columns,
+        include_columns,
+        access_method,
+        where_clause,
+        desc_columns=desc_columns,
+    ):
         return
     ddl, concurrent_ddl = _build_ddl(
         table_info.name,

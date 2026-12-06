@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pgopt.models import ExecutionPlan, Finding, PlanNode, Severity, TableInfo
+from pgopt.plan.parser import build_parallel_divisors, wall_exclusive_time_ms
 
 _SEVERITY_ORDER: dict[Severity, int] = {
     "high": 0,
@@ -34,9 +35,11 @@ def analyze_plan(
 ) -> list[Finding]:
     """Inspect every node in an ExecutionPlan and return prioritized diagnostic findings."""
     findings: list[Finding] = []
+    divisors = build_parallel_divisors(plan.root)
 
     for node in plan.root.walk():
         table = node.relation_name
+        self_ms = wall_exclusive_time_ms(node, divisors.get(id(node), 1))
 
         # 1. Sequential Scan on non-trivial tables
         if node.node_type == "Seq Scan" and table:
@@ -47,12 +50,12 @@ def analyze_plan(
                 (node.total_actual_rows / scanned) if plan.analyzed and scanned > 0 else 1.0
             )
             selective_filter = node.rows_removed_by_filter > 0 and selectivity < 0.25
-            expensive = node.exclusive_time_ms >= 5.0 or node.total_cost >= 500.0
+            expensive = self_ms >= 5.0 or node.total_cost >= 500.0
 
             if is_large and (selective_filter or expensive or node.filter is not None):
                 severity: Severity = (
                     "high"
-                    if (selective_filter and est_rows >= 10_000) or node.exclusive_time_ms >= 25.0
+                    if (selective_filter and est_rows >= 10_000) or self_ms >= 25.0
                     else "medium"
                 )
                 filter_desc = f" with filter `{node.filter}`" if node.filter else ""
@@ -63,7 +66,7 @@ def analyze_plan(
                         title=f"Sequential scan on {table}",
                         message=(
                             f"Full table Seq Scan on '{table}' (~{est_rows:,} rows)"
-                            f"{filter_desc} took {node.exclusive_time_ms:.2f} ms and "
+                            f"{filter_desc} took {self_ms:.2f} ms and "
                             f"discarded {node.rows_removed_by_filter:,} rows."
                         ),
                         table=table,
@@ -79,7 +82,7 @@ def analyze_plan(
                         ),
                         metrics={
                             "table_rows": est_rows,
-                            "exclusive_time_ms": round(node.exclusive_time_ms, 2),
+                            "exclusive_time_ms": round(self_ms, 2),
                             "rows_removed": node.rows_removed_by_filter,
                             "selectivity": round(selectivity, 4),
                         },

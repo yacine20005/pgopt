@@ -28,3 +28,33 @@ jobs:
 
       - name: Run unit tests
         run: pytest tests/unit -v
+
+  integration-tests:
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+
+      - name: Start PostgreSQL 16 + HypoPG
+        run: docker compose up -d --build --wait
+
+      - name: Seed database
+        run: pgopt seed --scale medium
+
+      - name: Run integration tests
+        run: pytest tests/integration -v
+
+      - name: Tear down Docker stack
+        if: always()
+        run: docker compose down -v

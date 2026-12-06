@@ -104,7 +104,7 @@
     \textbf{Étudiant :} & Yacine \\
     \textbf{Enseignant encadrant :} & Prof. Boubaker Daachi \\
     \textbf{Technologies principales :} & Python 3.11, PostgreSQL 16, \texttt{HypoPG}, \texttt{sqlglot}, \texttt{Pydantic v2}, \texttt{Typer}/\texttt{Rich}, \texttt{Textual} \\
-    \textbf{Jeu de données :} & Plateforme automobile normalisée 3NF/BCNF (1\,030\,255 lignes) \\
+    \textbf{Jeu de données :} & Plateforme automobile relationnelle (6/7 tables en BCNF, 1\,030\,255 lignes) \\
     \textbf{Année universitaire :} & 2026 / 2027 \\
   \end{tabularx}
 
@@ -154,7 +154,7 @@ L'écosystème PostgreSQL propose plusieurs briques spécialisées, mais raremen
     \texttt{pg\_stat\_statements} & Agrégation de charge serveur & Identifie les requêtes globalement coûteuses & Ne réécrit pas le SQL ; pas de conseil d'index & Complémentaire sur la détection de charge \\
     \texttt{HypoPG} & Index hypothétiques en mémoire & Mesure le coût d'un index sans écriture disque & Ne crée pas les candidats ni ne réécrit la requête & Génération automatique + validation \texttt{HypoPG} \\
     \textbf{Dexter} \cite{dexter} & Heuristiques + \texttt{HypoPG} & Automatisation d'indexation simple & Pas de réécriture AST ni de benchmark MD5 intégré & Double moteur AST \texttt{sqlglot} + \texttt{Index Advisor} + Benchmark MD5 \\
-    Assistants LLM & Génération probabiliste de SQL & Explications textuelles souples & Hallucinations d'index/syntaxe, non reproductible & \textbf{100\,\% déterministe}, zéro hallucination \\
+    Assistants LLM & Génération probabiliste de SQL & Explications textuelles souples & Hallucinations d'index/syntaxe, non reproductible & \textbf{100\,\% déterministe} et reproductible \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -294,7 +294,7 @@ Une relation est en forme normale de Boyce-Codd (BCNF) si, pour toute dépendanc
 \section{Implémentation du moteur d'optimisation et des interfaces}
 
 \subsection{Parseur \texttt{EXPLAIN JSON} et règles de diagnostic}
-Le module \texttt{plan/parser.py} désérialise directement l'arbre JSON PostgreSQL via Pydantic v2. Pour chaque nœud, \texttt{pgopt} calcule le temps inclusif ($t_{\text{total}} \times \text{loops}$), le temps exclusif horloge normalisé sous \emph{Gather} / \emph{Gather Merge} (\texttt{wall\_exclusive\_time\_ms}, qui divise la somme des durées des \emph{workers} par \texttt{1 + Workers Launched} afin de borner chaque part à $\le 100\,\%$, ex. $55{,}8\,\%$ sur le \emph{Seq Scan} de \texttt{S02} en Figure~3) et le ratio d'erreur de cardinalité par boucle \cite{leis2015} :
+Le module \texttt{plan/parser.py} désérialise directement l'arbre JSON PostgreSQL via Pydantic v2. Pour chaque nœud, \texttt{pgopt} calcule le temps inclusif ($t_{\text{total}} \times \text{loops}$), le temps exclusif horloge normalisé sous \emph{Gather} / \emph{Gather Merge} (\texttt{wall\_exclusive\_time\_ms}, qui divise la somme des durées des \emph{workers} par \texttt{1 + Workers Launched} afin de borner chaque part à $\le 100\,\%$, ex. $63{,}0\,\%$ sur le \emph{Seq Scan} de \texttt{S02} en Figure~3) et le ratio d'erreur de cardinalité par boucle \cite{leis2015} :
 \[
   \text{Q-Error} = \max\left(\frac{\max(R_{\text{est}}, 1)}{\max(R_{\text{act}}, 1)},\; \frac{\max(R_{\text{act}}, 1)}{\max(R_{\text{est}}, 1)}\right)
 \]
@@ -339,7 +339,7 @@ Les candidats B-tree sont ensuite injectés via \texttt{hypopg\_create\_index()}
   \begin{minipage}[t]{0.48\linewidth}
     \centering
     \includegraphics[width=\linewidth]{tui_benchmark.png}
-    \caption{Onglet \emph{Before / After} (\texttt{S06} — exécution live TUI : $5{,}29 \rightarrow 0{,}03\,\text{ms}$, $182{,}28\times$)}
+    \caption{Onglet \emph{Before / After} (\texttt{S06} — exécution live TUI : $5{,}26 \rightarrow 0{,}03\,\text{ms}$, $175{,}33\times$)}
   \end{minipage}
 \end{figure}
 
@@ -495,10 +495,10 @@ J'ai utilisé cet assistant pour l'analyse croisée des supports de cours et du 
   \item \emph{« Analyse le sujet n°9 et les supports de cours BDD afin d'identifier les choix techniques et ponts théoriques pertinents. »} $\rightarrow$ J'ai retenu un moteur 100\,\% déterministe sans appel LLM, avec schéma automobile relationnel et double validation (\texttt{HypoPG} + benchmark MD5).
   \item \emph{« Utilisons Pydantic pour simplifier le parseur JSON, puis normalisons les durées parallèles sous Gather. »} $\rightarrow$ Modélisation \texttt{PlanNode} et parseur concis de 83 lignes (\texttt{plan/parser.py}).
   \item \emph{« Lance une revue qualité pour simplifier le code et corriger les défauts avant de poursuivre. »} $\rightarrow$ Suppression de code mort, correction du calcul de rang P95, échappement Rich/PostgreSQL et garde de concurrence dans le TUI.
-  \item \emph{« Améliore l'interface TUI avec un thème sombre OLED et vérifie les captures puis réalise un audit multi-critères complet. »} $\rightarrow$ Refonte \texttt{Textual} thème \texttt{oled-black}, vérification \texttt{NOT NULL} sur \texttt{NOT IN}, détection \texttt{INVALID\_INDEX}/\texttt{opclass}, \texttt{HypoPG} combiné multi-tables, index partiel couvrant sur \texttt{S03}, et validation finale de \textbf{60 tests} automatisés.
+  \item \emph{« Améliore l'interface TUI avec un thème sombre OLED et vérifie les captures puis réalise un audit multi-critères complet. »} $\rightarrow$ Refonte \texttt{Textual} thème \texttt{oled-black}, vérification \texttt{NOT NULL} sur \texttt{NOT IN}, détection \texttt{INVALID\_INDEX}/\texttt{opclass}, \texttt{HypoPG} combiné multi-tables, index partiel couvrant sur \texttt{S03}, et validation finale de \textbf{63 tests} automatisés.
 \end{enumerate}
 
 \subsection{Vérification et responsabilité}
-J'ai exécuté et vérifié localement chaque module, requête SQL, calcul statistique, capture d'interface et résultat chiffré figurant dans ce rapport sur la base PostgreSQL 16 de test (lint \texttt{ruff} sans erreur, 60 tests unitaires et d'intégration réussis, benchmark \texttt{medium} vérifié avec 12/12 équivalences MD5 exactes). J'assume l'entière responsabilité du contenu produit et je suis en mesure d'en expliquer chaque mécanisme lors de la démonstration et de la soutenance orale.
+J'ai exécuté et vérifié localement chaque module, requête SQL, calcul statistique, capture d'interface et résultat chiffré figurant dans ce rapport sur la base PostgreSQL 16 de test (lint \texttt{ruff} sans erreur, 63 tests unitaires et d'intégration réussis, benchmark \texttt{medium} vérifié avec 12/12 équivalences MD5 exactes). J'assume l'entière responsabilité du contenu produit et je suis en mesure d'en expliquer chaque mécanisme lors de la démonstration et de la soutenance orale.
 
 \end{document}

@@ -238,3 +238,38 @@ def test_analyze_plan_triggers_all_core_rules() -> None:
         "HIGH_FILTER_DISCARD",
         "INDEX_HEAP_FETCH_HEAVY",
     }.issubset(rule_ids)
+
+
+def test_analyze_plan_uses_wall_exclusive_time_under_gather() -> None:
+    payload = {
+        "Plan": {
+            "Node Type": "Gather",
+            "Total Cost": 1000.0,
+            "Plan Rows": 5000,
+            "Actual Total Time": 16.0,
+            "Actual Rows": 5000,
+            "Actual Loops": 1,
+            "Workers Planned": 2,
+            "Workers Launched": 2,
+            "Plans": [
+                {
+                    "Node Type": "Seq Scan",
+                    "Relation Name": "vehicles",
+                    "Total Cost": 800.0,
+                    "Plan Rows": 5000,
+                    "Actual Total Time": 15.0,
+                    "Actual Rows": 2500,
+                    "Actual Loops": 2,
+                    "Filter": "(status = 'sold')",
+                    "Rows Removed by Filter": 0,
+                }
+            ],
+        },
+        "Execution Time": 16.2,
+    }
+    plan = parse_explain_json(payload)
+    findings = analyze_plan(plan, tables={"vehicles": TableInfo("public", "vehicles", 200_000, 2000)})
+    seq_findings = [f for f in findings if f.rule_id == "SEQ_SCAN_LARGE_TABLE"]
+    assert len(seq_findings) == 1
+    assert seq_findings[0].metrics["exclusive_time_ms"] == 15.0
+    assert seq_findings[0].severity == "medium"

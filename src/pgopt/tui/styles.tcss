@@ -252,7 +252,7 @@ Tree > .tree--cursor {
 
 #recos-log {
     height: 1fr;
-    padding: 1 1;
+    padding: 1 2 1 1;
 }
 
 #bench-table {
@@ -262,7 +262,7 @@ Tree > .tree--cursor {
 
 #bench-log {
     height: 1fr;
-    padding: 0 1;
+    padding: 0 2 0 1;
 }
 
 #audit-table {
@@ -272,7 +272,7 @@ Tree > .tree--cursor {
 
 #audit-log {
     height: 1fr;
-    padding: 0 1;
+    padding: 0 2 0 1;
 }
 
 DataTable {

@@ -60,7 +60,7 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 9. *Exécution Phase 6 (Livrables académiques en français & audit multi-critères)* :
    - Rédaction de `docs/architecture.md` (architecture en couches Mermaid, MCD/MLD BCNF 7 tables, preuve de normalisation et ponts avec les cours de Master 1 BDD).
    - Rédaction et compilation locale via `tectonic` de `report/rapport.tex` (couvrant les 8 livrables exigés + annexe IA obligatoire) et `report/presentation.tex` (14 diapositives Beamer 16:9 orientées soutenance).
-   - Passe d'amélioration technique suite à une revue multi-critères (sûreté `NOT NULL` sur `NOT IN -> NOT EXISTS`, détection `INVALID_INDEX`/`indoption`/`opclass_oids`, index partiels couvrants sur `S03`, `HypoPG` combiné multi-tables sur `S05`, normalisation du temps horloge sous `Gather`, suppression de `pg_stat_statements` inutilisé dans Docker, gestion propre de `sqlglot.errors.ParseError`), portant la suite à **60 tests** validés (`pytest` + `ruff`) et régénération complète du benchmark et des captures.
+   - Passe d'amélioration technique suite à une revue multi-critères (sûreté `NOT NULL` sur `NOT IN -> NOT EXISTS`, détection `INVALID_INDEX`/`indoption`/`opclass_oids`, index partiels couvrants sur `S03`, `HypoPG` combiné multi-tables sur `S05`, normalisation du temps horloge sous `Gather`, suppression de `pg_stat_statements` inutilisé dans Docker, gestion propre de `sqlglot.errors.ParseError`), portant la suite à **63 tests** validés (`pytest` + `ruff`) et régénération complète du benchmark et des captures.
    - Contrôle visuel page par page des PDF générés (`report/rapport.pdf`, `report/presentation.pdf`) afin d'éliminer tout chevauchement ou débordement avant rendu final.
 
 ## 5. Références documentaires
@@ -70,7 +70,7 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
 - Documentation `HypoPG` (Hypothetical Indexes for PostgreSQL), `sqlglot` (SQL parser/transpiler) et V. Leis et al., *How Good Are Query Optimizers, Really?* (PVLDB 2015).
 
 ## 6. Vérification et responsabilité
-Chaque fichier, commande et résultat est vérifié localement (60 tests `pytest`, linter `ruff`, exécution PostgreSQL réelle) afin que l'étudiant maîtrise et puisse justifier l'intégralité du système lors de la démonstration et de la soutenance orale.
+Chaque fichier, commande et résultat est vérifié localement (63 tests `pytest`, linter `ruff`, exécution PostgreSQL réelle) afin que l'étudiant maîtrise et puisse justifier l'intégralité du système lors de la démonstration et de la soutenance orale.
 
 ---
 

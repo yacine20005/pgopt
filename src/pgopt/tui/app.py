@@ -228,7 +228,7 @@ class PgOptApp(App[None]):
                     )
 
                 with TabPane("2 Recommendations", id="tab-recos"):
-                    yield RichLog(id="recos-log", wrap=True, markup=True, auto_scroll=False)
+                    yield RichLog(id="recos-log", wrap=True, markup=True, auto_scroll=False, min_width=0)
 
                 with TabPane("3 Before / After", id="tab-bench"):
                     with Horizontal(id="bench-kpis", classes="kpi-row"):
@@ -253,7 +253,7 @@ class PgOptApp(App[None]):
                             classes="kpi-card kpi-last",
                         )
                     yield DataTable(id="bench-table", zebra_stripes=True, cursor_type="row")
-                    yield RichLog(id="bench-log", wrap=True, markup=True, auto_scroll=False)
+                    yield RichLog(id="bench-log", wrap=True, markup=True, auto_scroll=False, min_width=0)
 
                 with TabPane("4 Index Audit", id="tab-audit"):
                     with Horizontal(id="audit-kpis", classes="kpi-row"):
@@ -273,7 +273,7 @@ class PgOptApp(App[None]):
                             classes="kpi-card kpi-last",
                         )
                     yield DataTable(id="audit-table", zebra_stripes=True, cursor_type="row")
-                    yield RichLog(id="audit-log", wrap=True, markup=True, auto_scroll=False)
+                    yield RichLog(id="audit-log", wrap=True, markup=True, auto_scroll=False, min_width=0)
         yield Footer()
 
     def on_mount(self) -> None:

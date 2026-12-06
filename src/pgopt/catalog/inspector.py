@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Iterable
 
@@ -15,6 +16,94 @@ from pgopt.models import (
     Severity,
     TableInfo,
 )
+
+_PG_RESERVED_WORDS = frozenset(
+    {
+        "all",
+        "analyse",
+        "analyze",
+        "and",
+        "any",
+        "array",
+        "as",
+        "asc",
+        "asymmetric",
+        "both",
+        "case",
+        "cast",
+        "check",
+        "collate",
+        "column",
+        "constraint",
+        "create",
+        "current_catalog",
+        "current_date",
+        "current_role",
+        "current_time",
+        "current_timestamp",
+        "current_user",
+        "default",
+        "deferrable",
+        "desc",
+        "distinct",
+        "do",
+        "else",
+        "end",
+        "except",
+        "false",
+        "fetch",
+        "for",
+        "foreign",
+        "from",
+        "grant",
+        "group",
+        "having",
+        "in",
+        "initially",
+        "intersect",
+        "into",
+        "leading",
+        "limit",
+        "localtime",
+        "localtimestamp",
+        "not",
+        "null",
+        "offset",
+        "on",
+        "only",
+        "or",
+        "order",
+        "placing",
+        "primary",
+        "references",
+        "returning",
+        "select",
+        "session_user",
+        "some",
+        "symmetric",
+        "table",
+        "then",
+        "to",
+        "trailing",
+        "true",
+        "union",
+        "unique",
+        "user",
+        "using",
+        "variadic",
+        "when",
+        "where",
+        "window",
+        "with",
+    }
+)
+
+
+def quote_ident(ident: str) -> str:
+    """Quote a PostgreSQL identifier when mixed-case, special-char, or reserved."""
+    if re.fullmatch(r"[a-z_][a-z0-9_]*", ident) and ident not in _PG_RESERVED_WORDS:
+        return ident
+    return '"' + ident.replace('"', '""') + '"'
 
 
 def _format_bytes(num_bytes: int) -> str:
@@ -291,7 +380,9 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
 
     for table_name in sorted(tables):
         table = tables[table_name]
-        schema_prefix = f"{table.schema}." if table.schema and table.schema != "public" else ""
+        schema_prefix = (
+            f"{quote_ident(table.schema)}." if table.schema and table.schema != "public" else ""
+        )
         redundant_names: set[str] = set()
         invalid_names: set[str] = set()
 
@@ -309,7 +400,7 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
                             "(not usable by queries while still adding write overhead)."
                         ),
                         table=table_name,
-                        suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {schema_prefix}{idx.name};",
+                        suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {schema_prefix}{quote_ident(idx.name)};",
                         metrics={"size_bytes": idx.size_bytes},
                     )
                 )
@@ -342,7 +433,7 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
                             f"({_format_bytes(idx.size_bytes)})."
                         ),
                         table=table_name,
-                        suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {schema_prefix}{idx.name};",
+                        suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {schema_prefix}{quote_ident(idx.name)};",
                         metrics={"size_bytes": idx.size_bytes, "idx_scan": idx.idx_scan},
                     )
                 )
@@ -369,7 +460,7 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
                                 "Verify pg_stat_reset() history before dropping in production."
                             ),
                             table=table_name,
-                            suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {schema_prefix}{idx.name};",
+                            suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {schema_prefix}{quote_ident(idx.name)};",
                             metrics={"size_bytes": idx.size_bytes, "idx_scan": 0},
                         )
                     )
@@ -385,6 +476,7 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
             )
             if not covered:
                 cols_sql = ", ".join(fk.columns)
+                cols_ddl = ", ".join(quote_ident(c) for c in fk.columns)
                 idx_name = f"idx_{table_name}_{'_'.join(fk.columns)}"
                 severity: Severity = "medium" if table.estimated_rows >= 10_000 else "low"
                 findings.append(
@@ -399,8 +491,8 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
                         ),
                         table=table_name,
                         suggestion=(
-                            f"CREATE INDEX CONCURRENTLY {idx_name} "
-                            f"ON {schema_prefix}{table_name} ({cols_sql});"
+                            f"CREATE INDEX CONCURRENTLY {quote_ident(idx_name)} "
+                            f"ON {schema_prefix}{quote_ident(table_name)} ({cols_ddl});"
                         ),
                         metrics={"table_rows": table.estimated_rows},
                     )

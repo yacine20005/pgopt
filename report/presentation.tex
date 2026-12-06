@@ -215,7 +215,7 @@
 % ============================================================================
 % SLIDE 5 : SCHÉMA AUTOMOBILE BCNF
 % ============================================================================
-\begin{frame}{Jeu de données automobile normalisé (3NF / BCNF)}
+\begin{frame}{Jeu de données automobile relationnel (6/7 BCNF)}
   \framesubtitle{Inspiré du cours SQL (\texttt{VEHICULE}/\texttt{VEHOCCAS}) — 1\,030\,255 lignes en preset \texttt{medium}}
   \begin{columns}[T,totalwidth=\linewidth]
     \begin{column}{0.55\linewidth}
@@ -224,7 +224,7 @@
         \setlength{\tabcolsep}{3.5pt}
         \begin{tabular}{@{}lrl@{}}
           \toprule
-          \textbf{Table (BCNF)} & \textbf{Lignes} & \textbf{Rôle / Biais} \\
+          \textbf{Table} & \textbf{Lignes} & \textbf{Rôle / Biais} \\
           \midrule
           \texttt{manufacturers} & 25 & Constructeurs \\
           \texttt{models} & 150 & Modèles, moteurs \\
@@ -357,7 +357,7 @@
 % SLIDE 10 : ZOOM SUR LE SCÉNARIO S06
 % ============================================================================
 \begin{frame}{Cas d'école (\texttt{S06}) : Réécriture SARGable + Index couvrant}
-  \framesubtitle{Banc 5 runs : $3{,}11 \rightarrow 0{,}03$\,ms ($107{,}31\times$) \quad|\quad Capture TUI live : $5{,}29 \rightarrow 0{,}03$\,ms ($182{,}28\times$)}
+  \framesubtitle{Banc 5 runs : $3{,}11 \rightarrow 0{,}03$\,ms ($107{,}31\times$) \quad|\quad Capture TUI live : $5{,}26 \rightarrow 0{,}03$\,ms ($175{,}33\times$)}
   \begin{center}
     \includegraphics[height=0.73\textheight]{tui_benchmark.png}
   \end{center}
@@ -375,7 +375,7 @@
       \begin{block}{Déroulé live (4 min)}
         \footnotesize
         \begin{enumerate}
-          \item \textbf{\texttt{S02} (\texttt{Ctrl+R})} : inspecter \emph{Gather Merge} (43\,\%) et \emph{Seq Scan} (56\,\% du temps horloge, \emph{Node Inspector}) + l'index E-S-R recommandé.
+          \item \textbf{\texttt{S02} (\texttt{Ctrl+R})} : inspecter \emph{Gather Merge} (35\,\%) et \emph{Seq Scan} (63\,\% du temps horloge, \emph{Node Inspector}) + l'index E-S-R recommandé.
           \item \textbf{\texttt{S06} (\texttt{Ctrl+R} $\rightarrow$ \texttt{Ctrl+L})} : charger la réécriture dans l'éditeur puis lancer \texttt{Ctrl+B}.
           \item \textbf{Audit (\texttt{Ctrl+A})} : exposer les 6 FK non indexées + DDL \texttt{CONCURRENTLY}.
           \item \textbf{CLI} : \texttt{pgopt analyze -s S02 --format markdown}.
@@ -433,7 +433,7 @@
       \begin{block}{Bilan du projet}
         \small
         \begin{itemize}
-          \item Architecture propre, testée (\textbf{60 tests} + \texttt{ruff}) et directement utilisable en CLI et TUI.
+          \item Architecture propre, testée (\textbf{63 tests} + \texttt{ruff}) et directement utilisable en CLI et TUI.
           \item Démarche scientifique complète : diagnostic, réécriture, validation virtuelle, benchmark vérifié par MD5.
           \item Gains réels jusqu'à \textbf{404$\times$} ($6{,}87 \rightarrow 0{,}02$\,ms) sur \textbf{1\,030\,255} lignes.
         \end{itemize}

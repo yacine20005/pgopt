@@ -215,3 +215,102 @@ def test_index_advisor_handles_or_predicates_and_non_public_schema() -> None:
         zip_tbl,
     )
     assert any(r.where_clause == "postal_code = '75001'" for r in zip_recs)
+
+
+def test_index_advisor_checks_indoption_opclass_and_quotes_identifiers() -> None:
+    sql_order = (
+        "SELECT id FROM vehicles WHERE status = 'available' "
+        "ORDER BY listed_at DESC LIMIT 10;"
+    )
+    stats = {
+        "status": ColumnStats(name="status", n_distinct=4.0),
+        "listed_at": ColumnStats(name="listed_at", n_distinct=100_000.0),
+    }
+
+    asc_tbl = {
+        "vehicles": TableInfo(
+            schema="public",
+            name="vehicles",
+            estimated_rows=200_000,
+            pages=2_500,
+            indexes=(
+                IndexInfo(
+                    name="idx_veh_status_listed_asc",
+                    table_name="vehicles",
+                    access_method="btree",
+                    key_columns=("status", "listed_at"),
+                    indoption=(0, 0),
+                ),
+            ),
+            column_stats=stats,
+        )
+    }
+    recs_asc = recommend_indexes(extract_query_structure(sql_order, asc_tbl), asc_tbl)
+    assert any(
+        r.columns == ("status", "listed_at") and not r.include_columns and "listed_at DESC" in r.ddl
+        for r in recs_asc
+    )
+
+    desc_tbl = {
+        "vehicles": TableInfo(
+            schema="public",
+            name="vehicles",
+            estimated_rows=200_000,
+            pages=2_500,
+            indexes=(
+                IndexInfo(
+                    name="idx_veh_status_listed_desc",
+                    table_name="vehicles",
+                    access_method="btree",
+                    key_columns=("status", "listed_at"),
+                    indoption=(0, 1),
+                ),
+            ),
+            column_stats=stats,
+        )
+    }
+    recs_desc = recommend_indexes(extract_query_structure(sql_order, desc_tbl), desc_tbl)
+    assert not any(
+        r.columns == ("status", "listed_at") and not r.include_columns for r in recs_desc
+    )
+
+    gin_tbl = {
+        "maintenance_records": TableInfo(
+            schema="public",
+            name="maintenance_records",
+            estimated_rows=600_000,
+            pages=6_000,
+            indexes=(
+                IndexInfo(
+                    name="idx_maint_notes_jsonb",
+                    table_name="maintenance_records",
+                    access_method="gin",
+                    key_columns=("notes",),
+                    definition="CREATE INDEX idx_maint_notes_jsonb ON public.maintenance_records USING gin (notes jsonb_ops)",
+                ),
+            ),
+        )
+    }
+    gin_recs = recommend_indexes(
+        extract_query_structure(
+            "SELECT id FROM maintenance_records WHERE notes ILIKE '%brake%';", gin_tbl
+        ),
+        gin_tbl,
+    )
+    assert len(gin_recs) == 1
+    assert "gin_trgm_ops" in gin_recs[0].ddl
+
+    quoted_tbl = {
+        "Order": TableInfo(
+            schema="public",
+            name="Order",
+            estimated_rows=50_000,
+            pages=500,
+            column_stats={"user": ColumnStats(name="user", n_distinct=1000.0)},
+        )
+    }
+    quoted_recs = recommend_indexes(
+        extract_query_structure('SELECT id FROM "Order" WHERE "user" = 42;', quoted_tbl),
+        quoted_tbl,
+    )
+    assert any('ON "Order" ("user")' in r.ddl for r in quoted_recs)

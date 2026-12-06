@@ -177,3 +177,39 @@ def test_audit_handles_invalid_opclass_and_partitioned_tables() -> None:
     assert len(fk_titles) == 1 and "product_id" in fk_titles[0]
     # Partitioned parent table must not emit UNUSED_INDEX
     assert not any(f.rule_id == "UNUSED_INDEX" and f.table == "events_part" for f in findings)
+
+
+def test_audit_quotes_reserved_and_mixed_case_identifiers() -> None:
+    tables = {
+        "Order": TableInfo(
+            schema="SalesSchema",
+            name="Order",
+            estimated_rows=50_000,
+            pages=500,
+            indexes=(
+                IndexInfo(
+                    name="Idx_Unused",
+                    table_name="Order",
+                    access_method="btree",
+                    key_columns=("user",),
+                    idx_scan=0,
+                ),
+            ),
+            foreign_keys=(
+                ForeignKeyInfo(
+                    name="order_group_fk",
+                    table_name="Order",
+                    columns=("Group",),
+                    referenced_table="groups",
+                    referenced_columns=("id",),
+                ),
+            ),
+        )
+    }
+    by_rule = {f.rule_id: f for f in audit_table_indexes(tables)}
+    assert by_rule["UNUSED_INDEX"].suggestion == (
+        'DROP INDEX CONCURRENTLY IF EXISTS "SalesSchema"."Idx_Unused";'
+    )
+    assert by_rule["UNINDEXED_FOREIGN_KEY"].suggestion == (
+        'CREATE INDEX CONCURRENTLY "idx_Order_Group" ON "SalesSchema"."Order" ("Group");'
+    )
