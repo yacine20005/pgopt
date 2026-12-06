@@ -7,6 +7,7 @@ from typing import Literal
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.errors import ParseError
 
 from pgopt.models import TableInfo
 from pgopt.sql_analysis.rewriter import _split_and
@@ -206,7 +207,9 @@ def _classify_predicate(
         tbl, col = _resolve_column(node.this, alias_map, tables_meta)
         pat = _literal_as_str(node.expression)
         op: PredicateOp = (
-            "like_leading" if pat is not None and pat.startswith(("%", "_")) else "like_prefix"
+            "like_leading"
+            if isinstance(node, exp.ILike) or (pat is not None and pat.startswith(("%", "_")))
+            else "like_prefix"
         )
         predicates.append(PredicateInfo(tbl, col, op, pat, node.sql("postgres"), in_or))
         return
@@ -231,7 +234,10 @@ def extract_query_structure(
     tables_meta: dict[str, TableInfo] | None = None,
 ) -> QueryStructure:
     """Parse a PostgreSQL query into structural metadata for index/rewrite analysis."""
-    tree = sqlglot.parse_one(sql, read="postgres")
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except ParseError as exc:
+        raise ValueError(f"Invalid SQL syntax: {exc}") from exc
     alias_map = _collect_alias_map(tree)
 
     select_star = False

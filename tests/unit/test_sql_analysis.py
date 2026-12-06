@@ -174,3 +174,30 @@ def test_rewriter_edge_cases_or_precedence_not_extract_aggregate_and_int_div() -
     assert extract_query_structure(q_qual_star).select_star is True
     _, star_recs = apply_rewrites(q_qual_star)
     assert any(r.rule_id == "SELECT_STAR_PROJECTION" for r in star_recs)
+
+
+def test_invalid_sql_raises_value_error_and_not_in_null_safety() -> None:
+    for bad_sql in ("SELECT FROM", "SELECT * FROM ("):
+        with pytest.raises(ValueError, match="Invalid SQL syntax"):
+            _validate_single_statement(bad_sql)
+        with pytest.raises(ValueError, match="Invalid SQL syntax"):
+            apply_rewrites(bad_sql)
+        with pytest.raises(ValueError, match="Invalid SQL syntax"):
+            extract_query_structure(bad_sql)
+
+    sql = "SELECT v.id FROM vehicles v WHERE v.id NOT IN (SELECT s.vehicle_id FROM sales s);"
+    # Nullable inner column -> downgraded to auto_apply=False, SQL unchanged, rewritten_sql populated
+    out_unsafe, recs_unsafe = apply_rewrites(
+        sql, not_null_by_table={"vehicles": frozenset({"id"}), "sales": frozenset()}
+    )
+    assert "NOT IN" in out_unsafe and "NOT EXISTS" not in out_unsafe
+    assert len(recs_unsafe) == 1
+    assert recs_unsafe[0].auto_apply is False
+    assert "NOT EXISTS" in recs_unsafe[0].rewritten_sql
+
+    # Both verified NOT NULL -> auto_apply=True
+    out_safe, recs_safe = apply_rewrites(
+        sql, not_null_by_table={"vehicles": frozenset({"id"}), "sales": frozenset({"vehicle_id"})}
+    )
+    assert "NOT EXISTS" in out_safe
+    assert len(recs_safe) == 1 and recs_safe[0].auto_apply is True

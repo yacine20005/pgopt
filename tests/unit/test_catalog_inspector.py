@@ -107,3 +107,73 @@ def test_audit_table_indexes_detects_redundant_unused_and_missing_fk() -> None:
     assert ns_by_rule["UNINDEXED_FOREIGN_KEY"].suggestion == (
         "CREATE INDEX CONCURRENTLY idx_events_account_id ON analytics.events (account_id);"
     )
+
+
+def test_audit_handles_invalid_opclass_and_partitioned_tables() -> None:
+    tables = {
+        "orders": TableInfo(
+            schema="public",
+            name="orders",
+            estimated_rows=100_000,
+            pages=1_000,
+            indexes=(
+                IndexInfo(
+                    name="idx_orders_bad",
+                    table_name="orders",
+                    access_method="btree",
+                    key_columns=("customer_id",),
+                    is_valid=False,
+                    idx_scan=0,
+                ),
+                IndexInfo(
+                    name="idx_orders_cust_desc",
+                    table_name="orders",
+                    access_method="btree",
+                    key_columns=("customer_id",),
+                    indoption=(1,),
+                    opclass_oids=(1978,),
+                    idx_scan=50,
+                ),
+                IndexInfo(
+                    name="idx_orders_cust_asc_status",
+                    table_name="orders",
+                    access_method="btree",
+                    key_columns=("customer_id", "status"),
+                    indoption=(0, 0),
+                    opclass_oids=(1978, 1989),
+                    idx_scan=50,
+                ),
+            ),
+            foreign_keys=(
+                ForeignKeyInfo("orders_cust_fk", "orders", ("customer_id",), "customers", ("id",)),
+                ForeignKeyInfo("orders_prod_fk", "orders", ("product_id",), "products", ("id",)),
+            ),
+        ),
+        "events_part": TableInfo(
+            schema="public",
+            name="events_part",
+            estimated_rows=500_000,
+            pages=5_000,
+            is_partitioned=True,
+            indexes=(
+                IndexInfo(
+                    name="idx_events_part_ts",
+                    table_name="events_part",
+                    access_method="btree",
+                    key_columns=("created_at",),
+                    idx_scan=0,
+                ),
+            ),
+        ),
+    }
+
+    findings = audit_table_indexes(tables)
+    rules = {(f.rule_id, f.table, f.severity) for f in findings}
+    assert ("INVALID_INDEX", "orders", "high") in rules
+    # DESC index should NOT be flagged redundant against ASC composite index
+    assert not any(f.rule_id == "REDUNDANT_INDEX" for f in findings)
+    # Invalid index must not satisfy orders_prod_fk, while valid orders_cust_fk is satisfied
+    fk_titles = [f.title for f in findings if f.rule_id == "UNINDEXED_FOREIGN_KEY"]
+    assert len(fk_titles) == 1 and "product_id" in fk_titles[0]
+    # Partitioned parent table must not emit UNUSED_INDEX
+    assert not any(f.rule_id == "UNUSED_INDEX" and f.table == "events_part" for f in findings)

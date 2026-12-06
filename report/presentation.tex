@@ -90,7 +90,7 @@
     \vspace*{1.6cm}
     \hspace*{1cm}\begin{minipage}{0.86\paperwidth}
       {\small\bfseries\textcolor{accent}{PROJETS EN BASES DE DONNÉES AVANCÉES — SUJET N°9}}\\[0.5cm]
-      {\Huge\bfseries\textcolor{white}{Optimisation automatique des requêtes SQL}}\\[0.25cm]
+      {\Huge\bfseries\textcolor{white}{Optimisation automatique\\des requêtes SQL}}\\[0.25cm]
       {\Large\textcolor{bordergray}{Conception et évaluation de \texttt{pgopt} sous PostgreSQL 16}}\\[0.9cm]
       \noindent\textcolor{accent}{\rule{0.35\linewidth}{2pt}}\\[0.9cm]
       {\normalsize\textcolor{white}{\textbf{Étudiant :} Yacine \qquad|\qquad \textbf{Encadrant :} Prof. Boubaker Daachi}}\\[0.25cm]
@@ -108,6 +108,7 @@
   \begin{columns}[T,totalwidth=\linewidth]
     \begin{column}{0.54\linewidth}
       \begin{block}{4 causes physiques majeures sous PostgreSQL}
+        \small
         \begin{enumerate}
           \item \textbf{Parcours séquentiels} (\emph{Seq Scan}) et tris disque faute d'index composite adapté.
           \item \textbf{Prédicats non-SARGables} : fonctions (\texttt{EXTRACT}) ou calculs (\texttt{price * 1.2 > X}) bloquant les B-trees.
@@ -118,9 +119,10 @@
     \end{column}
     \begin{column}{0.43\linewidth}
       \begin{block}{Question centrale du sujet n°9}
+        \small
         Comment diagnostiquer automatiquement un plan \texttt{EXPLAIN ANALYZE}, réécrire la requête et proposer des index \textbf{validés avant déploiement}, sans boîte noire ni modification risquée ?
       \end{block}
-      \vspace{0.25cm}
+      \vspace{0.15cm}
       \small\textcolor{slate}{\textbf{Objectif :} relier théorie BDD (normalisation BCNF, algorithmes de jointure, verrous transactionnels) et mesure expérimentale reproductible.}
     \end{column}
   \end{columns}
@@ -130,10 +132,10 @@
 % SLIDE 3 : CHOIX ARCHITECTURAL DÉTERMINISTE
 % ============================================================================
 \begin{frame}{Approche retenue : \texttt{pgopt}, un moteur 100\,\% déterministe}
-  \framesubtitle{Reproductibilité totale, zéro hallucination, double validation}
+  \framesubtitle{Reproductibilité totale, zéro boîte noire, double validation}
   \begin{center}
-    \kpi{GAIN MAX MESURÉ}{471$\times$}{tealok}\hfill
-    \kpi{RÉDUCTION I/O}{99,8\,\%}{accent}\hfill
+    \kpi{GAIN MAX (\texttt{S03})}{404$\times$}{tealok}\hfill
+    \kpi{RÉDUCTION I/O (\texttt{S03})}{99,9\,\%}{accent}\hfill
     \kpi{ÉQUIVALENCE MD5}{12 / 12 OK}{tealok}\hfill
     \kpi{VOLUMÉTRIE BASE}{1\,030\,255}{navy}
   \end{center}
@@ -151,10 +153,10 @@
       \end{block}
     \end{column}
     \begin{column}{0.48\linewidth}
-      \begin{block}{Pourquoi pas une approche LLM ?}
+      \begin{block}{Exécution 100\,\% locale et déterministe}
         \footnotesize
         \begin{itemize}
-          \item Zéro appel externe, \textbf{latence locale $<$ 30 ms}.
+          \item \textbf{Zéro appel réseau externe} (analyse AST et catalogue locale en quelques ms, hors exécution SQL).
           \item Aucun index imaginaire ni syntaxe invalide.
           \item Chaque recommandation s'appuie sur un calcul vérifiable et une règle explicite.
         \end{itemize}
@@ -238,14 +240,14 @@
       \end{table}
     \end{column}
     \begin{column}{0.42\linewidth}
-      \begin{block}{Justification BCNF}
+      \begin{block}{Normalisation BCNF / 3NF}
         \footnotesize
         \begin{itemize}
-          \item Aucune dépendance partielle ni transitive (\texttt{manufacturers} $\leftarrow$ \texttt{models} $\leftarrow$ \texttt{vehicles}).
-          \item Tout déterminant non trivial est super-clé (\texttt{id}, \texttt{vin}, \texttt{email}, \texttt{(manufacturer\_id, name)}).
+          \item 6/7 tables en BCNF (\texttt{manufacturers} $\leftarrow$ \texttt{models} $\leftarrow$ \texttt{vehicles}).
+          \item \texttt{dealerships(city, region)} : dénormalisation pragmatique assumée (80 lignes).
         \end{itemize}
       \end{block}
-      \vspace{0.15cm}
+      \vspace{0.05cm}
       \begin{block}{Piège réaliste PostgreSQL}
         \footnotesize
         6 des 7 clés étrangères sont laissées \textbf{sans index secondaire} au départ : coût démontré en jointure (\texttt{S05}) et en \texttt{DELETE} parent (\texttt{S11}).
@@ -258,23 +260,23 @@
 % SLIDE 6 : ANALYSE EXPLAIN JSON & RÈGLES
 % ============================================================================
 \begin{frame}{Analyse des plans \texttt{EXPLAIN JSON} et audit catalogue}
-  \framesubtitle{Modélisation Pydantic v2 + 7 règles de plan + 3 règles d'audit}
+  \framesubtitle{Modélisation Pydantic v2 + 7 règles de plan + 4 règles d'audit}
   \begin{columns}[T,totalwidth=\linewidth]
     \begin{column}{0.49\linewidth}
       \begin{block}{Parseur \texttt{PlanNode} (Pydantic v2)}
         \begin{itemize}
           \item Mappage direct du JSON PostgreSQL (\emph{aliases}).
-          \item \textbf{Temps exclusif} borné à $\ge 0$ (gestion du parallélisme \emph{Gather}).
+          \item \textbf{Temps exclusif horloge} normalisé sous \emph{Gather} (part bornée à $\le 100\,\%$).
           \item \textbf{\emph{Q-Error} par boucle} : détecte les statistiques obsolètes (exclusion des nœuds plafonnés \texttt{Limit}/\texttt{Sort}).
         \end{itemize}
       \end{block}
     \end{column}
     \begin{column}{0.49\linewidth}
-      \begin{block}{10 règles déterministes}
+      \begin{block}{11 règles déterministes}
         \scriptsize
         \begin{itemize}
           \item \textbf{Plan (7)} : \texttt{SEQ\_SCAN\_LARGE\_TABLE}, \texttt{HIGH\_FILTER\_DISCARD}, \texttt{CARDINALITY\_MISESTIMATION}, \texttt{EXTERNAL\_DISK\_SORT}, \texttt{HASH\_BATCH\_SPILL}, \texttt{NESTED\_LOOP\_EXPLOSION}, \texttt{INDEX\_HEAP\_FETCH\_HEAVY}.
-          \item \textbf{Catalogue (3)} : \texttt{REDUNDANT\_INDEX}, \texttt{UNUSED\_INDEX} (après \texttt{pg\_stat\_force\_next\_flush()}), \texttt{UNINDEXED\_FOREIGN\_KEY}.
+          \item \textbf{Catalogue (4)} : \texttt{INVALID\_INDEX}, \texttt{REDUNDANT\_INDEX} (\texttt{indoption}/\texttt{opclass}), \texttt{UNUSED\_INDEX} (\texttt{pg\_stat\_force\_next\_flush()}, hors partitionnées), \texttt{UNINDEXED\_FOREIGN\_KEY}.
         \end{itemize}
       \end{block}
     \end{column}
@@ -293,7 +295,7 @@
           \item \texttt{EXTRACT(YEAR FROM d) = 2025} $\rightarrow$ intervalle semi-ouvert SARGable.
           \item \texttt{price\_eur * 1.2 > 84000} $\rightarrow$ \texttt{price\_eur > 70000} (exact \texttt{Decimal}).
           \item \texttt{HAVING} sur clé de groupe $\rightarrow$ pushdown dans \texttt{WHERE}.
-          \item \texttt{NOT IN (subq)} $\rightarrow$ \texttt{NOT EXISTS} corrélé (qualification externe sûre).
+          \item \texttt{NOT IN (subq)} $\rightarrow$ \texttt{NOT EXISTS} corrélé (auto si \texttt{attnotnull} vérifié).
           \item Conseils : \texttt{SELECT *}, \texttt{UNION ALL}, \texttt{OFFSET} élevé.
         \end{itemize}
       \end{block}
@@ -304,7 +306,7 @@
         \begin{itemize}
           \item \textbf{Composite E-R-S et E-S-R} : sous \texttt{LIMIT}, placer le \texttt{ORDER BY} avant la plage évite le \emph{Sort} physique (\textbf{S02}).
           \item \textbf{Index couvrant \texttt{INCLUDE}} : active l'\emph{Index-Only Scan} (\textbf{S04}, \textbf{S06}).
-          \item \textbf{Index partiel} : faible cardinalité ($n_{\text{distinct}} \le 20$) et MCV $\le 10\,\%$.
+          \item \textbf{Partiel couvrant} : $n_{\text{distinct}} \le 20$, MCV $\le 10\,\%$ + \texttt{INCLUDE} (\textbf{S03}, \textbf{S09}) ; \texttt{HypoPG} multi-tables (\textbf{S05}).
           \item \textbf{Trigrammes} : \texttt{GIN (notes gin\_trgm\_ops)} pour \texttt{ILIKE '\%brake\%'} (\textbf{S08}).
         \end{itemize}
       \end{block}
@@ -345,17 +347,17 @@
 % ============================================================================
 \begin{frame}{Résultats globaux sur 1\,030\,255 lignes (\texttt{S01}–\texttt{S12})}
   \begin{center}
-    \includegraphics[height=0.68\textheight]{benchmark_latency.png}
+    \includegraphics[height=0.66\textheight]{benchmark_latency.png}
   \end{center}
   \vspace{-4pt}
-  \centering\small \textbf{S03 : 471$\times$} \quad|\quad \textbf{S02 : 434$\times$} \quad|\quad \textbf{S06 : 114$\times$} \quad|\quad \textbf{S04 : 107$\times$} \quad|\quad \textbf{S07 : 57$\times$} \quad|\quad \textbf{S08 (\texttt{pg\_trgm}) : 13$\times$}
+  \centering\footnotesize \textbf{S03 : 404$\times$ ($6{,}87 \rightarrow 0{,}02$\,ms)} \quad|\quad \textbf{S02 : 223$\times$} \quad|\quad \textbf{S06 : 107$\times$} \quad|\quad \textbf{S04 : 104$\times$} \quad|\quad \textbf{S07 : 49$\times$} \quad|\quad \textbf{S08 : 16$\times$}
 \end{frame}
 
 % ============================================================================
 % SLIDE 10 : ZOOM SUR LE SCÉNARIO S06
 % ============================================================================
 \begin{frame}{Cas d'école (\texttt{S06}) : Réécriture SARGable + Index couvrant}
-  \framesubtitle{De 3,41 ms (\emph{Seq Scan}) à 0,03 ms (\emph{Index-Only Scan}) — Accélération 113,57$\times$}
+  \framesubtitle{Banc 5 runs : $3{,}11 \rightarrow 0{,}03$\,ms ($107{,}31\times$) \quad|\quad Capture TUI live : $5{,}29 \rightarrow 0{,}03$\,ms ($182{,}28\times$)}
   \begin{center}
     \includegraphics[height=0.73\textheight]{tui_benchmark.png}
   \end{center}
@@ -373,7 +375,7 @@
       \begin{block}{Déroulé live (4 min)}
         \footnotesize
         \begin{enumerate}
-          \item \textbf{\texttt{S02} (\texttt{Ctrl+R})} : inspecter le \emph{Seq Scan}, \emph{Node Inspector} et l'index E-S-R validé à $-99{,}8\,\%$ par \texttt{HypoPG}.
+          \item \textbf{\texttt{S02} (\texttt{Ctrl+R})} : inspecter \emph{Gather Merge} (43\,\%) et \emph{Seq Scan} (56\,\% du temps horloge, \emph{Node Inspector}) + l'index E-S-R recommandé.
           \item \textbf{\texttt{S06} (\texttt{Ctrl+R} $\rightarrow$ \texttt{Ctrl+L})} : charger la réécriture dans l'éditeur puis lancer \texttt{Ctrl+B}.
           \item \textbf{Audit (\texttt{Ctrl+A})} : exposer les 6 FK non indexées + DDL \texttt{CONCURRENTLY}.
           \item \textbf{CLI} : \texttt{pgopt analyze -s S02 --format markdown}.
@@ -392,7 +394,7 @@
       \begin{block}{Lecture lucide de \texttt{S05}, \texttt{S11} et \texttt{S12}}
         \footnotesize
         \begin{itemize}
-          \item \textbf{\texttt{S05}} : latence améliorée ($1{,}27\times$), mais tampons en hausse ($11{,}8\text{k} \rightarrow 62{,}7\text{k}$) par passage \emph{Hash Join} $\rightarrow$ \emph{Nested Loop} indexé.
+          \item \textbf{\texttt{S05}} : \texttt{HypoPG} combiné retient 2 index (coût $-50{,}2\,\%$, $1{,}26\times$), mais tampons en hausse ($11{,}8\text{k} \rightarrow 60{,}6\text{k}$) par \emph{Nested Loop} sur \texttt{Index Only Scan}.
           \item \textbf{\texttt{S11}} : \texttt{ANALYZE} corrige le \emph{Q-Error} sans accélérer la requête faute d'index ; piège du \texttt{DELETE} parent sur FK non indexées.
           \item \textbf{\texttt{S12}} : audit sûr grâce à \texttt{pg\_stat\_force\_next\_flush()} et protection de l'index actif.
         \end{itemize}
@@ -403,7 +405,7 @@
         \footnotesize
         \begin{itemize}
           \item \textbf{SQL} : \texttt{VEHICULE}/\texttt{VEHOCCAS}, SARGabilité, \texttt{WHERE} vs \texttt{HAVING}, \texttt{NOT EXISTS}.
-          \item \textbf{Normalisation} : schéma BCNF sans redondance et coût des jointures.
+          \item \textbf{Normalisation} : schéma 3NF/BCNF et coût des jointures.
           \item \textbf{Transactions} : \texttt{READ ONLY} + \texttt{ROLLBACK}, verrous non bloquants \texttt{CONCURRENTLY}.
           \item \textbf{Bases distribuées} : \texttt{PARTITION BY LIST/RANGE} (\emph{partition pruning}) au-delà de l'index B-tree.
         \end{itemize}
@@ -419,8 +421,9 @@
   \begin{columns}[T,totalwidth=\linewidth]
     \begin{column}{0.48\linewidth}
       \begin{block}{Limites et évolutions futures}
+        \small
         \begin{itemize}
-          \item Optimisation \textbf{mono-requête} : arbitrage écritures/WAL à pondérer via \texttt{pg\_stat\_statements}.
+          \item Optimisation \textbf{mono-requête} : arbitrage écritures/WAL à pondérer sur charge réelle (ex. \texttt{pg\_stat\_statements}).
           \item \texttt{HypoPG} ne simule pas \texttt{GIN} et mes benchmarks mesurent un cache à chaud.
           \item \textbf{Perspectives} : porte de régression CI/CD (\texttt{pgopt check}) et recommandations de partitionnement déclaratif.
         \end{itemize}
@@ -428,10 +431,11 @@
     \end{column}
     \begin{column}{0.49\linewidth}
       \begin{block}{Bilan du projet}
+        \small
         \begin{itemize}
-          \item Architecture propre, testée (\textbf{57 tests} + \texttt{ruff}) et directement utilisable en CLI et TUI.
+          \item Architecture propre, testée (\textbf{60 tests} + \texttt{ruff}) et directement utilisable en CLI et TUI.
           \item Démarche scientifique complète : diagnostic, réécriture, validation virtuelle, benchmark vérifié par MD5.
-          \item Gains réels jusqu'à \textbf{471$\times$} sur \textbf{1\,030\,255} lignes.
+          \item Gains réels jusqu'à \textbf{404$\times$} ($6{,}87 \rightarrow 0{,}02$\,ms) sur \textbf{1\,030\,255} lignes.
         \end{itemize}
       \end{block}
     \end{column}
@@ -445,7 +449,7 @@
   \begin{columns}[T,totalwidth=\linewidth]
     \begin{column}{0.48\linewidth}
       \begin{block}{Pourquoi \texttt{NOT IN} $\rightarrow$ \texttt{NOT EXISTS} ?}
-        \footnotesize En logique trivaluée SQL, un \texttt{NULL} dans la sous-requête rend \texttt{NOT IN} vide pour toute la requête. Sur une FK \texttt{NOT NULL} (\texttt{sales.vehicle\_id}), la sémantique est sûre ; sinon \texttt{pgopt} ajoute un avertissement.
+        \footnotesize En logique trivaluée SQL, un \texttt{NULL} dans la sous-requête rend \texttt{NOT IN} vide pour toute la requête. \texttt{pgopt} vérifie \texttt{pg\_attribute.attnotnull} des deux côtés (\texttt{sales.vehicle\_id}, \texttt{vehicles.id}) : sinon, la réécriture passe en conseil non automatique.
       \end{block}
       \vspace{0.1cm}
       \begin{block}{Comment éviter les blocages en production ?}

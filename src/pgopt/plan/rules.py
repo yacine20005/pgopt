@@ -71,6 +71,11 @@ def analyze_plan(
                         suggestion=(
                             f"Add a selective index on '{table}' covering the filter predicate "
                             "or make the predicate SARGable."
+                            if node.filter is not None
+                            else (
+                                f"Add a selective WHERE filter or keyset pagination on '{table}', "
+                                "or index the ORDER BY key when paired with LIMIT."
+                            )
                         ),
                         metrics={
                             "table_rows": est_rows,

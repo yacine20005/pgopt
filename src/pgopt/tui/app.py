@@ -36,7 +36,7 @@ from pgopt.catalog.inspector import audit_indexes
 from pgopt.dataset.scenarios import SCENARIOS, get_scenario
 from pgopt.db import connect, has_hypopg
 from pgopt.models import AnalysisReport, BenchmarkResult, ExecutionPlan, Finding, PlanNode
-from pgopt.plan.parser import node_time_share
+from pgopt.plan.parser import build_parallel_divisors, node_time_share, wall_exclusive_time_ms
 
 OLED_THEME = Theme(
     name="oled-black",
@@ -164,6 +164,8 @@ class PgOptApp(App[None]):
         self.initial_scenario = initial_scenario or "S02"
         self.active_scenario_id: str | None = self.initial_scenario
         self._last_plan_total_ms: float = 0.001
+        self._last_plan_analyzed: bool = True
+        self._node_divisors: dict[int, int] = {}
         self._last_optimized_sql: str | None = None
 
     def compose(self) -> ComposeResult:
@@ -477,7 +479,13 @@ class PgOptApp(App[None]):
             self._render_node_inspector(event.node.data)
 
     def _render_node_inspector(self, node: PlanNode) -> None:
-        share = (node.exclusive_time_ms / self._last_plan_total_ms) * 100.0
+        div = self._node_divisors.get(id(node), 1)
+        eff = max(1, min(node.actual_loops, div)) if div > 1 else 1
+        wall_total_ms = node.inclusive_time_ms / eff
+        wall_self_ms = wall_exclusive_time_ms(node, div)
+        share, _ = node_time_share(
+            node, self._last_plan_total_ms, self._last_plan_analyzed, div
+        )
         q_err = node.q_error
         q_color = "#f43f5e" if q_err >= 10.0 else ("#f59e0b" if q_err >= 3.0 else "#22c55e")
         target = f" on [bold #ffffff]{escape(node.relation_name)}[/]" if node.relation_name else ""
@@ -491,7 +499,7 @@ class PgOptApp(App[None]):
             ),
             (
                 f"[#a1a1aa]Cost:[/] {node.total_cost:,.1f}  [#27272a]│[/]  "
-                f"[#a1a1aa]Time:[/] {node.inclusive_time_ms:.2f}ms total ({node.exclusive_time_ms:.2f}ms self)  [#27272a]│[/]  "
+                f"[#a1a1aa]Time:[/] {wall_total_ms:.2f}ms total ({wall_self_ms:.2f}ms self)  [#27272a]│[/]  "
                 f"[#a1a1aa]Rows:[/] {_compact_num(node.total_actual_rows)}/{_compact_num(node.plan_rows)}  [#27272a]│[/]  "
                 f"[#a1a1aa]Buf:[/] {node.shared_hit_blocks:,} hit / {node.shared_read_blocks:,} read"
             ),
@@ -522,9 +530,13 @@ class PgOptApp(App[None]):
         tree.clear()
         total_ms = max(plan.execution_time_ms or plan.root.inclusive_time_ms, 0.001)
         self._last_plan_total_ms = total_ms
+        self._last_plan_analyzed = plan.analyzed
+        self._node_divisors = build_parallel_divisors(plan.root)
 
         def _fmt(node: PlanNode) -> str:
-            share, tier = node_time_share(node, total_ms, plan.analyzed)
+            div = self._node_divisors.get(id(node), 1)
+            self_ms = wall_exclusive_time_ms(node, div)
+            share, tier = node_time_share(node, total_ms, plan.analyzed, div)
             color = {"high": "#f43f5e", "medium": "#f59e0b", "low": "#22c55e"}[tier]
             filled = max(1, min(6, round(share / 100.0 * 6))) if share > 1.0 else 0
             bar = "█" * filled + "░" * (6 - filled)
@@ -536,18 +548,19 @@ class PgOptApp(App[None]):
             idx = f" [#38bdf8]({escape(node.index_name)})[/]" if node.index_name else ""
             return (
                 f"[{color}]{bar}[/] [bold #f4f4f5]{escape(node.node_type)}[/]{target}{idx}  "
-                f"[{color}]{node.exclusive_time_ms:.1f}ms ({share:.0f}%)[/]  "
+                f"[{color}]{self_ms:.1f}ms ({share:.0f}%)[/]  "
                 f"[#71717a]rows {_compact_num(node.total_actual_rows)}/{_compact_num(node.plan_rows)}[/]"
             )
 
         hottest_tree_node = tree.root
-        hottest_ms = plan.root.exclusive_time_ms
+        hottest_ms = wall_exclusive_time_ms(plan.root, self._node_divisors.get(id(plan.root), 1))
 
         def _add(parent: TreeNode[PlanNode | None], node: PlanNode) -> None:
             nonlocal hottest_tree_node, hottest_ms
             branch = parent.add(_fmt(node), data=node, expand=True)
-            if node.exclusive_time_ms >= hottest_ms:
-                hottest_ms = node.exclusive_time_ms
+            self_ms = wall_exclusive_time_ms(node, self._node_divisors.get(id(node), 1))
+            if self_ms >= hottest_ms:
+                hottest_ms = self_ms
                 hottest_tree_node = branch
             for child in node.children:
                 _add(branch, child)

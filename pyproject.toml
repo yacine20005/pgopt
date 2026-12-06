@@ -7,7 +7,27 @@ name = "pgopt"
 version = "0.1.0"
 description = "Deterministic PostgreSQL execution plan analyzer and SQL query optimizer"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
+authors = [{ name = "Yacine" }]
+keywords = [
+    "postgresql",
+    "sql",
+    "query-optimizer",
+    "explain-analyze",
+    "hypopg",
+    "textual",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Database",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = [
     "psycopg[binary]>=3.2",
     "pydantic>=2.5",

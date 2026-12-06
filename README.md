@@ -6,7 +6,7 @@
 
 ## Architecture
 
-No black-box LLM heuristics — every finding, rewrite, and index recommendation is deterministic and reproducible:
+Every finding, rewrite, and index recommendation is deterministic and reproducible across PostgreSQL execution plans, AST transformations, catalog statistics, and HypoPG validation:
 
 ```text
 SQL Query ──▶ sqlglot AST ──▶ Deterministic Rewrites (SARGability, HAVING pushdown, NOT IN -> NOT EXISTS)
@@ -43,7 +43,7 @@ EXPLAIN (ANALYZE, BUFFERS, JSON) inside READ ONLY + ROLLBACK transaction
 docker compose up -d
 ```
 
-The container listens on port `5433` by default (`PGOPT_DSN=postgresql://pgopt:pgopt@localhost:5433/pgopt`) to avoid colliding with any native PostgreSQL instance on `5432`. You can also target any external PostgreSQL database with `--dsn`.
+The container listens on port `5433` by default (see `.env.example`, `PGOPT_DSN=postgresql://pgopt:pgopt@localhost:5433/pgopt`) to avoid colliding with any native PostgreSQL instance on `5432`. Copy `.env.example` to `.env` if needed, or target any external PostgreSQL database with `--dsn`.
 
 ### 2. Install `pgopt` in a Python 3.11+ Environment
 
@@ -53,7 +53,15 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-### 3. Seed the 3NF/BCNF Automotive Benchmark Dataset (~1.03M Rows)
+### 3. Seed the 3NF/BCNF Automotive Benchmark Dataset
+
+For a quick ~1-minute smoke test (~62k rows), start with `--scale small`:
+
+```bash
+pgopt seed --scale small
+```
+
+To reproduce the full benchmark suite (~1.03M rows, default preset):
 
 ```bash
 pgopt seed --scale medium
@@ -86,18 +94,18 @@ Measured on PostgreSQL 16.16 (5 runs + 1 warmup per phase, 12/12 semantic equiva
 
 | ID | Scenario | Before (ms) | After (ms) | Speedup | Buffers (B → A) | Cost Drop |
 |---|---|---:|---:|---:|---:|---:|
-| **S01** | Selective Seq Scan on `vehicles` | 5.76 | 0.22 | **25.71x** | 3,288 → 25 | 98.7% |
-| **S02** | Composite Equality-Range-Sort + `LIMIT` | 9.11 | 0.02 | **433.57x** | 3,360 → 23 | 99.8% |
-| **S03** | Partial / covering index on rare `status` | 6.12 | 0.01 | **471.00x** | 3,288 → 5 | 100.0% |
-| **S04** | Covering `INCLUDE` (`Index-Only Scan`) | 4.48 | 0.04 | **106.69x** | 1,475 → 7 | 99.6% |
-| **S05** | 3-table join with unindexed FKs | 23.00 | 18.12 | **1.27x** | 11,783 → 62,652 | 44.6% |
-| **S06** | `EXTRACT(YEAR)` → range rewrite + index | 3.41 | 0.03 | **113.57x** | 1,475 → 6 | 99.7% |
-| **S07** | Arithmetic `price_eur * 1.2 > 84000` rewrite | 16.53 | 0.29 | **56.62x** | 3,288 → 27 | 98.6% |
-| **S08** | Leading-wildcard `ILIKE '%brake%'` (`pg_trgm`) | 125.51 | 9.63 | **13.04x** | 8,337 → 6,415 | 46.5% |
-| **S09** | `HAVING` → `WHERE` pushdown + index | 14.11 | 1.43 | **9.85x** | 8,337 → 93 | 95.9% |
-| **S10** | `NOT IN` → `NOT EXISTS` + index | 41.47 | 15.76 | **2.63x** | 4,763 → 810 | 45.4% |
-| **S11** | Stale statistics (`ANALYZE` Q-Error fix) | 31.51 | 31.44 | **1.00x** | 209,815 → 209,815 | -23.1% |
-| **S12** | Redundant & unused index audit cleanup | 0.15 | 0.13 | **1.15x** | 429 → 429 | 0.0% |
+| **S01** | Selective Seq Scan on `vehicles` | 8.56 | 0.21 | **40.58x** | 3,288 → 25 | 98.73% |
+| **S02** | Composite Equality-Range-Sort + `LIMIT` | 9.14 | 0.04 | **222.98x** | 3,360 → 23 | 99.75% |
+| **S03** | Partial covering index (`status = 'maintenance'`) | 6.87 | 0.02 | **404.00x** | 3,288 → 3 | 99.96% |
+| **S04** | Covering `INCLUDE` (`Index-Only Scan`) | 4.38 | 0.04 | **104.21x** | 1,475 → 7 | 99.64% |
+| **S05** | 3-table join (combined multi-index `HypoPG`) | 23.42 | 18.66 | **1.26x** | 11,783 → 60,574 | 50.17% |
+| **S06** | `EXTRACT(YEAR)` → range rewrite + index | 3.11 | 0.03 | **107.31x** | 1,475 → 6 | 99.73% |
+| **S07** | Arithmetic `price_eur * 1.2 > 84000` rewrite | 16.69 | 0.34 | **49.23x** | 3,288 → 27 | 98.13% |
+| **S08** | Leading-wildcard `ILIKE '%brake%'` (`pg_trgm`) | 127.50 | 7.95 | **16.03x** | 8,337 → 6,415 | 45.34% |
+| **S09** | `HAVING` → `WHERE` pushdown + partial covering | 13.72 | 1.32 | **10.39x** | 8,337 → 91 | 96.16% |
+| **S10** | `NOT IN` → `NOT EXISTS` + indexes | 35.65 | 14.31 | **2.49x** | 4,763 → 809 | 44.86% |
+| **S11** | Stale statistics (`ANALYZE` Q-Error fix) | 31.22 | 30.62 | **1.02x** | 209,815 → 209,815 | -22.52% |
+| **S12** | Redundant & unused index audit cleanup | 0.17 | 0.13 | **1.24x** | 429 → 429 | 0.00% |
 
 ![Before vs After Latency Chart](report/figures/benchmark_latency.png)
 
@@ -107,3 +115,7 @@ Measured on PostgreSQL 16.16 (5 runs + 1 warmup per phase, 12/12 semantic equiva
 ruff check src tests
 pytest tests/unit tests/integration -v
 ```
+
+## Academic Documentation
+
+The [`docs/`](docs/architecture.md) and [`report/`](report/rapport.tex) directories contain the French academic deliverables for this Master 1 Databases project (architecture & BCNF modeling documentation, full LaTeX report, and Beamer defense deck).

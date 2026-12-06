@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.errors import ParseError
 
 from pgopt.models import RewriteRecommendation
 
@@ -196,21 +197,63 @@ def _rewrite_having_pushdown(tree: exp.Expression) -> bool:
     return changed
 
 
-def _rewrite_subquery_in(tree: exp.Expression, *, negated: bool) -> bool:
+def _select_alias_map(select: exp.Select) -> dict[str, str]:
+    aliases: dict[str, str] = {}
+    from_node = select.args.get("from_")
+    if (
+        isinstance(from_node, exp.From)
+        and isinstance(from_node.this, exp.Table)
+        and from_node.this.name
+    ):
+        tbl = from_node.this
+        aliases[tbl.alias_or_name] = tbl.name
+        aliases.setdefault(tbl.name, tbl.name)
+    for join in select.args.get("joins") or ():
+        if isinstance(join, exp.Join) and isinstance(join.this, exp.Table) and join.this.name:
+            tbl = join.this
+            aliases[tbl.alias_or_name] = tbl.name
+            aliases.setdefault(tbl.name, tbl.name)
+    return aliases
+
+
+def _is_col_not_null(
+    col_expr: exp.Expression,
+    select: exp.Select | None,
+    not_null_by_table: dict[str, frozenset[str]],
+) -> bool:
+    if not isinstance(col_expr, exp.Column) or select is None:
+        return False
+    aliases = _select_alias_map(select)
+    if col_expr.table:
+        tbl_name = aliases.get(col_expr.table)
+    else:
+        distinct = set(aliases.values())
+        tbl_name = next(iter(distinct)) if len(distinct) == 1 else None
+    if not tbl_name:
+        return False
+    return col_expr.name in not_null_by_table.get(tbl_name, frozenset())
+
+
+def _rewrite_subquery_in(
+    tree: exp.Expression,
+    *,
+    negated: bool,
+    not_null_by_table: dict[str, frozenset[str]] | None = None,
+) -> bool:
     """Rewrite `col NOT IN (SELECT x ...)` -> `NOT EXISTS` or `col IN (SELECT ...)` -> `EXISTS`."""
     changed = False
     candidates = list(tree.find_all(exp.Not)) if negated else list(tree.find_all(exp.In))
 
     for node in candidates:
         if negated:
-            assert isinstance(node, exp.Not)
+            if not isinstance(node, exp.Not):
+                continue
             in_node = node.this
             if not isinstance(in_node, exp.In):
                 continue
-            target = node
+            target: exp.Expression = node
         else:
-            assert isinstance(node, exp.In)
-            if isinstance(node.parent, exp.Not):
+            if not isinstance(node, exp.In) or isinstance(node.parent, exp.Not):
                 continue
             in_node = node
             target = node
@@ -231,9 +274,9 @@ def _rewrite_subquery_in(tree: exp.Expression, *, negated: bool) -> bool:
         ):
             continue
 
+        outer_select = node.find_ancestor(exp.Select)
         outer_expr = in_node.this
         if isinstance(outer_expr, exp.Column) and not outer_expr.table:
-            outer_select = node.find_ancestor(exp.Select)
             from_node = outer_select.args.get("from_") if outer_select else None
             joins = outer_select.args.get("joins") if outer_select else None
             if (
@@ -260,6 +303,16 @@ def _rewrite_subquery_in(tree: exp.Expression, *, negated: bool) -> bool:
         if inner_expr.find(exp.AggFunc) is not None or inner_expr.find(exp.Window) is not None:
             continue
 
+        if (
+            negated
+            and not_null_by_table is not None
+            and not (
+                _is_col_not_null(outer_expr, outer_select, not_null_by_table)
+                and _is_col_not_null(inner_expr, sub_select, not_null_by_table)
+            )
+        ):
+            continue
+
         corr = exp.EQ(this=inner_expr.copy(), expression=outer_expr.copy())
         new_sub = sub_select.copy()
         new_sub.set("expressions", [exp.Literal.number(1)])
@@ -282,9 +335,16 @@ def _rewrite_subquery_in(tree: exp.Expression, *, negated: bool) -> bool:
     return changed
 
 
-def apply_rewrites(sql: str) -> tuple[str, list[RewriteRecommendation]]:
+def apply_rewrites(
+    sql: str,
+    *,
+    not_null_by_table: dict[str, frozenset[str]] | None = None,
+) -> tuple[str, list[RewriteRecommendation]]:
     """Apply deterministic AST rewrites and collect all advisory rewrite recommendations."""
-    tree = sqlglot.parse_one(sql, read="postgres")
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except ParseError as exc:
+        raise ValueError(f"Invalid SQL syntax: {exc}") from exc
     recommendations: list[RewriteRecommendation] = []
 
     auto_rules: tuple[tuple[str, str, str, str | None, object], ...] = (
@@ -328,11 +388,13 @@ def apply_rewrites(sql: str) -> tuple[str, list[RewriteRecommendation]]:
                 "without NULL-trap fallbacks."
             ),
             (
-                "Semantically identical when the subquery column is NOT NULL; if nullable, "
+                "Semantically identical when both compared columns are NOT NULL; if nullable, "
                 "NOT IN returns zero rows whenever any NULL is present whereas NOT EXISTS "
                 "returns unmatched outer rows."
             ),
-            lambda t: _rewrite_subquery_in(t, negated=True),
+            lambda t: _rewrite_subquery_in(
+                t, negated=True, not_null_by_table=not_null_by_table
+            ),
         ),
         (
             "IN_SUBQUERY_TO_EXISTS",
@@ -360,8 +422,32 @@ def apply_rewrites(sql: str) -> tuple[str, list[RewriteRecommendation]]:
                         caveat=caveat,
                     )
                 )
+        if rule_id == "NOT_IN_TO_NOT_EXISTS" and not_null_by_table is not None:
+            advisory_tree = tree.copy()
+            if _rewrite_subquery_in(advisory_tree, negated=True, not_null_by_table=None):
+                advisory_sql = advisory_tree.sql(dialect="postgres")
+                if advisory_sql != before_sql:
+                    recommendations.append(
+                        RewriteRecommendation(
+                            rule_id=rule_id,
+                            title=title,
+                            rationale=rationale,
+                            original_sql=tree.sql(dialect="postgres"),
+                            rewritten_sql=advisory_sql,
+                            severity="medium",
+                            auto_apply=False,
+                            caveat=(
+                                "Auto-apply disabled: outer or subquery column is not verified "
+                                "NOT NULL in pg_attribute; verify NULL semantics before applying."
+                            ),
+                        )
+                    )
 
-    final_sql = tree.sql(dialect="postgres")
+    final_sql = (
+        tree.sql(dialect="postgres")
+        if any(r.auto_apply for r in recommendations)
+        else sql.strip().removesuffix(";").strip()
+    )
 
     # Advisory-only rules (do not alter query output automatically)
     for select in tree.find_all(exp.Select):

@@ -165,6 +165,8 @@ def _add_candidate(
 def recommend_indexes(
     query: QueryStructure,
     tables: dict[str, TableInfo],
+    *,
+    pg_trgm_available: bool = True,
 ) -> list[IndexRecommendation]:
     """Synthesize candidate indexes from query AST and pg_stats catalog metadata."""
     candidates: list[IndexRecommendation] = []
@@ -208,6 +210,11 @@ def recommend_indexes(
 
         # 1. Standard Equality -> Range -> Sort (E-R-S) composite B-tree
         ers_cols = tuple(dict.fromkeys([*eq_cols, *range_cols, *order_cols]))
+        like_prefix_note = (
+            " (Note: prefix LIKE under non-C locales requires text_pattern_ops / varchar_pattern_ops.)"
+            if any(p.op == "like_prefix" and p.column in ers_cols for p in and_preds)
+            else ""
+        )
         if ers_cols:
             _add_candidate(
                 candidates,
@@ -217,7 +224,7 @@ def recommend_indexes(
                 desc_columns=desc_cols,
                 rationale=(
                     "Composite B-tree ordered Equality -> Range -> Sort "
-                    f"({', '.join(ers_cols)}) using pg_stats selectivity."
+                    f"({', '.join(ers_cols)}) using pg_stats selectivity.{like_prefix_note}"
                 ),
             )
 
@@ -233,7 +240,7 @@ def recommend_indexes(
                     desc_columns=desc_cols,
                     rationale=(
                         "Limit-oriented Equality -> Sort -> Range index to satisfy ORDER BY "
-                        "and terminate after LIMIT rows."
+                        f"and terminate after LIMIT rows.{like_prefix_note}"
                     ),
                 )
 
@@ -267,6 +274,26 @@ def recommend_indexes(
                         f"(~{freq * 100:.1f}% of rows in pg_stats): smaller index footprint."
                     ),
                 )
+                if not query.select_star and not _is_already_indexed(
+                    table_info, other_cols, (), "btree", where_expr
+                ):
+                    proj = query.projected_columns.get(table_name, ())
+                    extra_inc = tuple(c for c in proj if c not in other_cols)
+                    if 1 <= len(extra_inc) <= 4:
+                        _add_candidate(
+                            candidates,
+                            seen_ddls,
+                            table_info,
+                            other_cols,
+                            include_columns=extra_inc,
+                            where_clause=where_expr,
+                            desc_columns=desc_cols,
+                            rationale=(
+                                f"Partial covering index INCLUDE ({', '.join(extra_inc)}) for "
+                                f"rare predicate `{where_expr}` (~{freq * 100:.1f}% of rows): "
+                                "compact Index-Only Scan footprint."
+                            ),
+                        )
 
         # 4. Covering INCLUDE index for Index-Only Scan when query projects explicit columns
         if not query.select_star and ers_cols:
@@ -286,7 +313,12 @@ def recommend_indexes(
                     ),
                 )
 
-        # 5. Trigram GIN index for leading-wildcard LIKE / ILIKE
+        # 5. Trigram GIN index for leading-wildcard LIKE / case-insensitive ILIKE
+        trgm_warn = (
+            ""
+            if pg_trgm_available
+            else " Warning: pg_trgm extension is not installed (`CREATE EXTENSION pg_trgm;` required)."
+        )
         for pred in table_preds:
             if pred.op == "like_leading":
                 _add_candidate(
@@ -296,8 +328,8 @@ def recommend_indexes(
                     (pred.column,),
                     access_method="gin",
                     rationale=(
-                        f"GIN trigram index (pg_trgm) accelerates leading-wildcard pattern "
-                        f"matching `{pred.raw_sql}` where standard B-tree cannot help."
+                        f"GIN trigram index (pg_trgm) accelerates pattern matching `{pred.raw_sql}` "
+                        f"(leading wildcards or case-insensitive ILIKE) where standard B-tree cannot help.{trgm_warn}"
                     ),
                 )
 
@@ -331,6 +363,26 @@ def recommend_indexes(
                 (jcol,),
                 rationale=f"B-tree index on join key '{table_name}.{jcol}'.",
             )
+            is_unique_single = any(
+                (idx.is_primary or idx.is_unique) and idx.key_columns == (jcol,)
+                for idx in table_info.indexes
+            )
+            if not (eq_cols or range_cols) and not query.select_star and not is_unique_single:
+                proj = query.projected_columns.get(table_info.name, ())
+                needed_cols = tuple(dict.fromkeys([*proj, *join_cols]))
+                extra_inc = tuple(c for c in needed_cols if c != jcol)
+                if 1 <= len(extra_inc) <= 4:
+                    _add_candidate(
+                        candidates,
+                        seen_ddls,
+                        table_info,
+                        (jcol,),
+                        include_columns=extra_inc,
+                        rationale=(
+                            f"Covering join index INCLUDE ({', '.join(extra_inc)}) on "
+                            f"'{table_info.name}' for Index-Only Scan."
+                        ),
+                    )
             if eq_cols or range_cols:
                 # Join keys are equality predicates and precede range predicates in E-R-S order.
                 combo = tuple(dict.fromkeys([*eq_cols, jcol, *range_cols]))

@@ -30,6 +30,11 @@ def test_cli_analyze_json_and_markdown() -> None:
     assert "Error:" in res_err.output
     assert "Traceback" not in res_err.output
 
+    res_syntax_err = runner.invoke(app, ["analyze", "SELECT FROM"])
+    assert res_syntax_err.exit_code == 1
+    assert "Error:" in res_syntax_err.output
+    assert "Traceback" not in res_syntax_err.output
+
     res_pk = runner.invoke(app, ["analyze", "SELECT id FROM vehicles WHERE id = 1;", "--format", "json"])
     assert res_pk.exit_code == 0, res_pk.output
     assert json.loads(res_pk.output)["hypopg_used"] is True

@@ -31,7 +31,7 @@ from pgopt.dataset.scenarios import get_scenario
 from pgopt.dataset.seed import PRESETS, ScalePreset, seed_database
 from pgopt.db import connect
 from pgopt.models import AnalysisReport, BenchmarkResult, ExecutionPlan, Finding, PlanNode
-from pgopt.plan.parser import node_time_share
+from pgopt.plan.parser import build_parallel_divisors, node_time_share, wall_exclusive_time_ms
 
 app = typer.Typer(
     name="pgopt",
@@ -81,21 +81,26 @@ def _resolve_sql(sql: str | None, file: Path | None, scenario: str | None) -> tu
             console.print(f"[red]SQL file not found: {file}[/red]")
             raise typer.Exit(code=2)
         return file.read_text(encoding="utf-8"), None
-    assert sql is not None
+    if sql is None:
+        console.print("[red]Provide exactly one of: SQL argument, --file, or --scenario.[/red]")
+        raise typer.Exit(code=2)
     return sql, None
 
 
 def _render_plan_tree(plan: ExecutionPlan) -> Tree:
     total_ms = max(plan.execution_time_ms or plan.root.inclusive_time_ms, 0.001)
+    divisors = build_parallel_divisors(plan.root)
 
     def _node_label(node: PlanNode) -> str:
-        share, tier = node_time_share(node, total_ms, plan.analyzed)
+        div = divisors.get(id(node), 1)
+        self_ms = wall_exclusive_time_ms(node, div)
+        share, tier = node_time_share(node, total_ms, plan.analyzed, div)
         color = {"high": "red", "medium": "yellow", "low": "green"}[tier]
         target = f" on [bold]{escape(node.relation_name)}[/bold]" if node.relation_name else ""
         idx = f" using [cyan]{escape(node.index_name)}[/cyan]" if node.index_name else ""
         if plan.analyzed:
             metrics = (
-                f"self=[{color}]{node.exclusive_time_ms:.2f}ms ({share:.0f}%)[/{color}], "
+                f"self=[{color}]{self_ms:.2f}ms ({share:.0f}%)[/{color}], "
                 f"rows={node.total_actual_rows:.0f}/{node.plan_rows:.0f}, "
                 f"q_err={node.q_error:.1f}"
             )

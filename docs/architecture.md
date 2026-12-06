@@ -6,7 +6,7 @@ Ce document présente la conception architecturale de **`pgopt`** (projet n°9 �
 
 ## 1. Vue d'ensemble et philosophie déterministe
 
-Contrairement aux assistants basés sur des modèles de langage (boîte noire non reproductible sujette aux hallucinations de syntaxe ou d'index inexistants), `pgopt` repose sur un **moteur 100 % déterministe**. Chaque diagnostic, réécriture SQL et recommandation d'index est traçable à :
+`pgopt` repose sur un **moteur 100 % déterministe** assurant une traçabilité complète de chaque diagnostic, réécriture SQL et recommandation d'index :
 1. une mesure réelle extraite du planificateur PostgreSQL (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) ;
 2. une transformation syntaxique et sémantique sur l'arbre syntaxique abstrait (`sqlglot`) ;
 3. les statistiques et contraintes du catalogue système PostgreSQL (`pg_stats`, `pg_class`, `pg_index`, `pg_constraint`, `pg_stat_user_indexes`) ;
@@ -47,9 +47,9 @@ flowchart TD
 |---|---|---|
 | `models.py` | Modèles de domaine (`PlanNode`, `AnalysisReport`, `BenchmarkResult`, `Finding`) | `PlanNode` en Pydantic v2 (validation directe du JSON `EXPLAIN`) ; structures métier immuables (`dataclass(frozen=True, slots=True)`). |
 | `db.py` | Connexions `psycopg3` et exécution sécurisée `EXPLAIN` | `SET LOCAL TRANSACTION READ ONLY`, `statement_timeout`, validation mono-requête par `sqlglot.parse`, `ROLLBACK` inconditionnel. |
-| `plan/parser.py` & `rules.py` | Calcul des métriques nœud par nœud et diagnostic physique | Temps exclusif borné à `>= 0` (cas parallèle *Gather*), *Q-Error* par boucle, 7 règles (`SEQ_SCAN_LARGE_TABLE`, `HIGH_FILTER_DISCARD`, `CARDINALITY_MISESTIMATION`, `EXTERNAL_DISK_SORT`, `HASH_BATCH_SPILL`, `NESTED_LOOP_EXPLOSION`, `INDEX_HEAP_FETCH_HEAVY`). |
-| `sql_analysis/extractor.py` & `rewriter.py` | Extraction structurelle et réécritures SARGables | Résolution des alias, arithmétique exacte via `Decimal`, garde sur les `NULL` et qualification de table externe pour `NOT IN` → `NOT EXISTS`, 5 réécritures automatiques + 3 conseils. |
-| `catalog/inspector.py` & `index_advisor.py` & `hypopg.py` | Introspection catalogue, synthèse d'index et validation virtuelle | Règles `E-R-S` / `E-S-R` (`LIMIT`), index partiels (`0 < n_distinct <= 20`, `freq <= 0.10`), couvrants `INCLUDE`, `GIN pg_trgm`, DDL `CONCURRENTLY`, audit (`REDUNDANT_INDEX`, `UNUSED_INDEX`, `UNINDEXED_FOREIGN_KEY`). |
+| `plan/parser.py` & `rules.py` | Calcul des métriques nœud par nœud et diagnostic physique | Normalisation du temps horloge sous `Gather`/`Gather Merge` (`build_parallel_divisors`, `wall_exclusive_time_ms`, part bornée à `<= 100 %`), *Q-Error* par boucle, 7 règles (`SEQ_SCAN_LARGE_TABLE`, `HIGH_FILTER_DISCARD`, `CARDINALITY_MISESTIMATION`, `EXTERNAL_DISK_SORT`, `HASH_BATCH_SPILL`, `NESTED_LOOP_EXPLOSION`, `INDEX_HEAP_FETCH_HEAVY`). |
+| `sql_analysis/extractor.py` & `rewriter.py` | Extraction structurelle et réécritures SARGables | Résolution des alias, arithmétique exacte via `Decimal`, vérification catalogue `attnotnull` (`not_null_columns`) et qualification de table externe pour `NOT IN` → `NOT EXISTS` (avec passage en conseil si la nullabilité n'est pas prouvée), 5 réécritures automatiques + 3 conseils. |
+| `catalog/inspector.py` & `index_advisor.py` & `hypopg.py` | Introspection catalogue, synthèse d'index et validation virtuelle | Règles `E-R-S` / `E-S-R` (`LIMIT`), index partiels et partiels couvrants `INCLUDE` (`0 < n_distinct <= 20`, `freq <= 0.10`), couvrants de jointure, `GIN pg_trgm` (avec vérification `has_extension`), validation `HypoPG` pondérée par `hypopg_relation_size()` et passe combinée multi-tables, DDL `CONCURRENTLY`, audit (`INVALID_INDEX`, `REDUNDANT_INDEX`, `UNUSED_INDEX` excluant les tables partitionnées, `UNINDEXED_FOREIGN_KEY` avec contrôle `is_valid`, `indoption` et `opclass_oids`). |
 | `benchmark/runner.py` & `charts.py` | Protocole Avant/Après reproductible et graphiques PNG | `warmup` + $N$ runs, rang P95 exact (`math.ceil`), hash MD5 multiset ou ordonné (`row_number`), nettoyage `DROP INDEX` garanti dans `finally`. |
 | `dataset/schema.sql`, `seed.py`, `scenarios.py` | Base de test automobile 3NF/BCNF et 12 scénarios `S01`–`S12` | Générateur déterministe SQL `generate_series` + `hashtext()` (~6 s pour 1 030 255 lignes en preset `medium`). |
 | `cli/main.py` & `tui/app.py` | Interfaces utilisateur scriptable et interactive | `Typer` + `Rich` pour CI/terminal ; `Textual` thème *Pitch-Black OLED* avec état réactif `busy`, raccourcis `F1`–`F4`, `Ctrl+L` et `Node Inspector`. |
@@ -125,8 +125,8 @@ erDiagram
     MANUFACTURERS ||--o{ MODELS : "produit (RESTRICT)"
     MODELS ||--o{ VEHICLES : "typifie (RESTRICT)"
     DEALERSHIPS ||--o{ VEHICLES : "stocke (RESTRICT)"
-    DEALERSHIPS ||--o{ SALES : "realise (RESTRICT)"
-    CUSTOMERS ||--o{ SALES : "achete (RESTRICT)"
+    DEALERSHIPS ||--o{ SALES : "réalise (RESTRICT)"
+    CUSTOMERS ||--o{ SALES : "achète (RESTRICT)"
     VEHICLES ||--o{ SALES : "est vendu (RESTRICT)"
     VEHICLES ||--o{ MAINTENANCE_RECORDS : "subit (RESTRICT)"
 ```
@@ -153,11 +153,11 @@ erDiagram
 Chaque relation du schéma respecte la **forme normale de Boyce-Codd (BCNF)** : pour toute dépendance fonctionnelle non triviale $X \rightarrow Y$ satisfaite par la relation, $X$ est une super-clé.
 
 1. **1NF (atomicité des attributs & clé primaire)** : chaque colonne stocke une valeur scalaire atomique ; aucune colonne multivaluée ou groupe répétitif n'est présent et chaque table possède une clé artificielle `id` (`SERIAL PRIMARY KEY`).
-2. **2NF (aucune dépendance partielle)** : toutes les clés primaires étant simples (mono-attribut `id`) et les clés candidates alternatives (`manufacturers.name`, `customers.email`, `vehicles.vin`) étant soit simples, soit composées uniquement de attributs d'identification (`models(manufacturer_id, name)` avec tous les autres attributs dépendant du modèle complet), aucune dépendance partielle ne peut exister.
+2. **2NF (aucune dépendance partielle)** : toutes les clés primaires étant simples (mono-attribut `id`) et les clés candidates alternatives (`manufacturers.name`, `customers.email`, `vehicles.vin`) étant soit simples, soit composées uniquement des attributs d'identification (`models(manufacturer_id, name)` avec tous les autres attributs dépendant du modèle complet), aucune dépendance partielle ne peut exister.
 3. **3NF et BCNF (absence de dépendances transitives et déterminants super-clés)** :
    - `manufacturers` : $id \rightarrow name, country$ et $name \rightarrow id, country$ ; $id$ et $name$ sont toutes deux clés candidates.
    - `models` : $id \rightarrow manufacturer\_id, name, segment, fuel\_type, launch\_year$ et $(manufacturer\_id, name) \rightarrow id, \dots$ ; aucun déterminant non-clé (le nom du constructeur n'est pas stocké dans `models`, évitant la transitivité $id \rightarrow manufacturer\_id \rightarrow country$).
-   - `dealerships` : $id \rightarrow name, city, region, postal\_code$. En France/Europe, un code postal peut couvrir plusieurs communes ou arrondissements et plusieurs concessions peuvent partager une ville : aucun couplage strict `postal_code -> city` ni `city -> region` n'est supposé sans table géographique dédiée, mais `dealership_id` est isolé hors de `vehicles` et `sales` afin de ne pas dupliquer `name`, `city` et `region` 200 000 ou 150 000 fois.
+   - `dealerships` : $id \rightarrow name, city, region, postal\_code$. En France/Europe, un code postal peut couvrir plusieurs communes ou arrondissements ; toutefois, en pratique métier, la dépendance transitive $city \rightarrow region$ est satisfaite dans les données. Maintenir `(city, region, postal_code)` dans `dealerships` (80 lignes) constitue une **dénormalisation pragmatique assumée** pour éviter une micro-table géographique supplémentaire, tout en isolant `dealership_id` hors de `vehicles` et `sales` afin de ne pas dupliquer ces attributs 200\,000 ou 150\,000 fois.
    - `customers` : $id \leftrightarrow email$ déterminent l'ensemble des attributs du client.
    - `vehicles` : $id \leftrightarrow vin$ déterminent `model_id`, `dealership_id`, `model_year`, `mileage_km`, `price_eur`, `status`, `listed_at`, `description`. Les caractéristiques fixes du modèle (`segment`, `fuel_type`) ne sont pas recopiées dans `vehicles` (suppression des anomalies de mise à jour).
    - `sales` : $id \rightarrow vehicle\_id, customer\_id, dealership\_id, sale\_date, final\_price\_eur, payment\_method, status$. `dealership_id` sur `sales` représente la concession ayant conclu la vente (événement historique, distinct de l'emplacement courant du véhicule en stock).
@@ -172,4 +172,4 @@ Chaque relation du schéma respecte la **forme normale de Boyce-Codd (BCNF)** : 
 | **Le langage SQL** | Schéma `VEHICULE`/`VEHOCCAS`, jointures, sous-requêtes corrélées vs `EXISTS`, différence `WHERE`/`HAVING` | Domaine automobile inspiré du cours ; détection et réécriture déterministe `HAVING` → `WHERE` (`S09`), `NOT IN` → `NOT EXISTS` (`S10`) et suppression des fonctions sur colonnes indexées (`S06`, `S07`). |
 | **Normalisation (TD Normalisation)** | Dépendances fonctionnelles, décomposition sans perte en 3NF/BCNF | Schéma à 7 relations sans redondance ; conséquences physiques de la normalisation (jointures multi-tables dans `S05`, coût des clés étrangères non indexées lors des `DELETE` parents dans `S11`). |
 | **Transactions & concurrence** | Propriétés ACID, mode `READ ONLY`, annulation (`ROLLBACK`), verrous DDL | Exécution d'`EXPLAIN (ANALYZE, BUFFERS)` encapsulée dans `SET LOCAL TRANSACTION READ ONLY` + `ROLLBACK` systématique ; génération systématique de `CREATE INDEX CONCURRENTLY` / `DROP INDEX CONCURRENTLY` pour éviter de bloquer les écritures en production. |
-| **Bases distribuées & embarquées** | Fragmentation horizontale, partitionnement déclaratif PostgreSQL (`PARTITION BY LIST` / `RANGE`) | Identifié en analyse critique comme étape complémentaire à l'indexation B-tree lorsque le *working set* dépasse la mémoire : élagueur de partitions (*partition pruning*) sur `sales(sale_date)` ou `vehicles(status)`. |
+| **Bases distribuées & embarquées** | Fragmentation horizontale, partitionnement déclaratif PostgreSQL (`PARTITION BY LIST` / `RANGE`) | Identifié en analyse critique comme étape complémentaire à l'indexation B-tree lorsque le *working set* dépasse la mémoire : élagage de partitions (*partition pruning*) sur `sales(sale_date)` ou `vehicles(status)`. |

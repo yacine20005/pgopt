@@ -46,7 +46,8 @@ def inspect_tables(
                 n.nspname,
                 c.relname,
                 GREATEST(c.reltuples, 0)::bigint AS estimated_rows,
-                c.relpages::bigint AS pages
+                c.relpages::bigint AS pages,
+                c.relkind = 'p' AS is_partitioned
             FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = ANY(%s)
@@ -56,11 +57,12 @@ def inspect_tables(
             """,
             params,
         )
-        for nspname, relname, est_rows, pages in cur.fetchall():
+        for nspname, relname, est_rows, pages, is_partitioned in cur.fetchall():
             table_rows[relname] = {
                 "schema": nspname,
                 "estimated_rows": int(est_rows),
                 "pages": int(pages),
+                "is_partitioned": bool(is_partitioned),
             }
 
     if not table_rows:
@@ -84,6 +86,8 @@ def inspect_tables(
                 pg_get_indexdef(ix.indexrelid) AS definition,
                 pg_relation_size(idx_cls.oid) AS size_bytes,
                 COALESCE(sui.idx_scan, 0) AS idx_scan,
+                ix.indoption::int2[] AS indoption,
+                ix.indclass::oid[] AS opclass_oids,
                 array_agg(COALESCE(att.attname, '<expr>') ORDER BY k.ord) AS all_cols
             FROM pg_index ix
             JOIN pg_class tbl ON tbl.oid = ix.indrelid
@@ -99,7 +103,8 @@ def inspect_tables(
             GROUP BY
                 tbl.relname, idx_cls.relname, idx_cls.oid, am.amname,
                 ix.indnkeyatts, ix.indisunique, ix.indisprimary, ix.indisvalid,
-                ix.indpred, ix.indrelid, ix.indexrelid, sui.idx_scan
+                ix.indpred, ix.indrelid, ix.indexrelid, ix.indoption, ix.indclass,
+                sui.idx_scan
             ORDER BY tbl.relname, idx_cls.relname;
             """,
             (schema_list, target_names),
@@ -116,6 +121,8 @@ def inspect_tables(
             definition,
             size_bytes,
             idx_scan,
+            indoption,
+            opclass_oids,
             all_cols,
         ) in cur.fetchall():
             cols = list(all_cols or ())
@@ -135,6 +142,8 @@ def inspect_tables(
                     definition=definition,
                     size_bytes=int(size_bytes),
                     idx_scan=int(idx_scan),
+                    indoption=tuple(int(x) for x in (indoption or ())),
+                    opclass_oids=tuple(int(x) for x in (opclass_oids or ())),
                 )
             )
 
@@ -206,6 +215,26 @@ def inspect_tables(
                 most_common_freqs=mcf,
             )
 
+    not_null_by_table: dict[str, set[str]] = defaultdict(set)
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT tbl.relname AS table_name, att.attname
+            FROM pg_attribute att
+            JOIN pg_class tbl ON tbl.oid = att.attrelid
+            JOIN pg_namespace n ON n.oid = tbl.relnamespace
+            WHERE n.nspname = ANY(%s)
+              AND tbl.relname = ANY(%s)
+              AND att.attnum > 0
+              AND NOT att.attisdropped
+              AND att.attnotnull
+            ORDER BY tbl.relname, att.attnum;
+            """,
+            (schema_list, target_names),
+        )
+        for tbl_name, attname in cur.fetchall():
+            not_null_by_table[tbl_name].add(attname)
+
     result: dict[str, TableInfo] = {}
     for tbl_name, meta in table_rows.items():
         result[tbl_name] = TableInfo(
@@ -216,13 +245,15 @@ def inspect_tables(
             indexes=tuple(indexes_by_table.get(tbl_name, ())),
             foreign_keys=tuple(fks_by_table.get(tbl_name, ())),
             column_stats=dict(stats_by_table.get(tbl_name, {})),
+            not_null_columns=frozenset(not_null_by_table.get(tbl_name, ())),
+            is_partitioned=bool(meta["is_partitioned"]),
         )
     return result
 
 
 def _is_covered_by(candidate: IndexInfo, other: IndexInfo) -> bool:
     """Return True if `candidate` is a strict prefix/duplicate of `other`."""
-    if candidate.name == other.name:
+    if candidate.name == other.name or not other.is_valid:
         return False
     if candidate.access_method != other.access_method:
         return False
@@ -230,9 +261,22 @@ def _is_covered_by(candidate: IndexInfo, other: IndexInfo) -> bool:
         return False
     if "<expr>" in candidate.key_columns:
         return False
-    if len(candidate.key_columns) > len(other.key_columns):
+    n_keys = len(candidate.key_columns)
+    if n_keys > len(other.key_columns):
         return False
-    if other.key_columns[: len(candidate.key_columns)] != candidate.key_columns:
+    if other.key_columns[:n_keys] != candidate.key_columns:
+        return False
+    if (
+        candidate.indoption
+        and other.indoption
+        and other.indoption[:n_keys] != candidate.indoption[:n_keys]
+    ):
+        return False
+    if (
+        candidate.opclass_oids
+        and other.opclass_oids
+        and other.opclass_oids[:n_keys] != candidate.opclass_oids[:n_keys]
+    ):
         return False
     if candidate.key_columns == other.key_columns and candidate.is_unique and not other.is_unique:
         return False
@@ -241,7 +285,7 @@ def _is_covered_by(candidate: IndexInfo, other: IndexInfo) -> bool:
 
 
 def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
-    """Audit catalog TableInfo objects for redundant, unused, and missing FK indexes."""
+    """Audit catalog TableInfo objects for invalid, redundant, unused, and missing FK indexes."""
     findings: list[Finding] = []
     severity_order: dict[Severity, int] = {"high": 0, "medium": 1, "low": 2, "info": 3}
 
@@ -249,10 +293,30 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
         table = tables[table_name]
         schema_prefix = f"{table.schema}." if table.schema and table.schema != "public" else ""
         redundant_names: set[str] = set()
+        invalid_names: set[str] = set()
+
+        # 0. Invalid indexes (typically from interrupted CREATE INDEX CONCURRENTLY)
+        for idx in table.indexes:
+            if not idx.is_valid:
+                invalid_names.add(idx.name)
+                findings.append(
+                    Finding(
+                        rule_id="INVALID_INDEX",
+                        severity="high",
+                        title=f"Invalid index '{idx.name}' on {table_name}",
+                        message=(
+                            f"Index '{idx.name}' on '{table_name}' is marked INVALID in pg_index "
+                            "(not usable by queries while still adding write overhead)."
+                        ),
+                        table=table_name,
+                        suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {schema_prefix}{idx.name};",
+                        metrics={"size_bytes": idx.size_bytes},
+                    )
+                )
 
         # 1. Redundant prefix / duplicate indexes
         for idx in table.indexes:
-            if idx.is_primary or idx.is_unique:
+            if idx.is_primary or idx.is_unique or idx.name in invalid_names:
                 continue
             covering = [
                 other
@@ -283,31 +347,38 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
                     )
                 )
 
-        # 2. Unused secondary indexes (idx_scan == 0)
-        for idx in table.indexes:
-            if idx.is_primary or idx.is_unique or idx.name in redundant_names:
-                continue
-            if idx.idx_scan == 0:
-                findings.append(
-                    Finding(
-                        rule_id="UNUSED_INDEX",
-                        severity="low",
-                        title=f"Unused index '{idx.name}' on {table_name}",
-                        message=(
-                            f"Index '{idx.name}' ({', '.join(idx.key_columns)}) on '{table_name}' "
-                            f"has 0 recorded scans ({_format_bytes(idx.size_bytes)}). "
-                            "Verify pg_stat_reset() history before dropping in production."
-                        ),
-                        table=table_name,
-                        suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {schema_prefix}{idx.name};",
-                        metrics={"size_bytes": idx.size_bytes, "idx_scan": 0},
+        # 2. Unused secondary indexes (idx_scan == 0); skip partitioned parents where scans sit on children
+        if not table.is_partitioned:
+            for idx in table.indexes:
+                if (
+                    idx.is_primary
+                    or idx.is_unique
+                    or idx.name in redundant_names
+                    or idx.name in invalid_names
+                ):
+                    continue
+                if idx.idx_scan == 0:
+                    findings.append(
+                        Finding(
+                            rule_id="UNUSED_INDEX",
+                            severity="low",
+                            title=f"Unused index '{idx.name}' on {table_name}",
+                            message=(
+                                f"Index '{idx.name}' ({', '.join(idx.key_columns)}) on '{table_name}' "
+                                f"has 0 recorded scans ({_format_bytes(idx.size_bytes)}). "
+                                "Verify pg_stat_reset() history before dropping in production."
+                            ),
+                            table=table_name,
+                            suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {schema_prefix}{idx.name};",
+                            metrics={"size_bytes": idx.size_bytes, "idx_scan": 0},
+                        )
                     )
-                )
 
-        # 3. Unindexed foreign keys
+        # 3. Unindexed foreign keys (invalid indexes cannot satisfy FK lookups)
         for fk in table.foreign_keys:
             covered = any(
-                idx.access_method == "btree"
+                idx.is_valid
+                and idx.access_method == "btree"
                 and idx.predicate is None
                 and idx.key_columns[: len(fk.columns)] == fk.columns
                 for idx in table.indexes

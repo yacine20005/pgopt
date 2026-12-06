@@ -32,11 +32,51 @@ def parse_explain_json(payload: dict[str, Any] | list[dict[str, Any]]) -> Execut
     )
 
 
+def build_parallel_divisors(root: PlanNode) -> dict[int, int]:
+    """Map id(node) to its parallel worker divisor (>1 inside Gather/Gather Merge)."""
+    divisors: dict[int, int] = {}
+
+    def _walk(node: PlanNode, divisor: int) -> None:
+        divisors[id(node)] = divisor
+        next_div = (
+            divisor * (1 + node.workers_launched)
+            if node.node_type in ("Gather", "Gather Merge") and node.workers_launched > 0
+            else divisor
+        )
+        for child in node.children:
+            _walk(child, next_div)
+
+    _walk(root, 1)
+    return divisors
+
+
+def _wall_inclusive_ms(node: PlanNode, divisor: int) -> float:
+    eff = max(1, min(node.actual_loops, divisor)) if divisor > 1 else 1
+    return node.inclusive_time_ms / eff
+
+
+def wall_exclusive_time_ms(node: PlanNode, parallel_divisor: int = 1) -> float:
+    """Wall-clock self time in ms, normalizing parallel worker times under Gather/Gather Merge."""
+    is_parallel_root = node.node_type in ("Gather", "Gather Merge") and node.workers_launched > 0
+    if parallel_divisor == 1 and not is_parallel_root:
+        return node.exclusive_time_ms
+    child_div = parallel_divisor * (1 + node.workers_launched) if is_parallel_root else parallel_divisor
+    own_wall = _wall_inclusive_ms(node, parallel_divisor)
+    child_wall = sum(_wall_inclusive_ms(c, child_div) for c in node.children)
+    return max(0.0, own_wall - child_wall)
+
+
 def node_time_share(
-    node: PlanNode, total_ms: float, analyzed: bool
+    node: PlanNode,
+    total_ms: float,
+    analyzed: bool,
+    parallel_divisor: int = 1,
 ) -> tuple[float, Literal["high", "medium", "low"]]:
     """Return (exclusive_pct, heat_tier) for a PlanNode."""
-    share = (node.exclusive_time_ms / total_ms) * 100.0 if analyzed else 0.0
+    if not analyzed or total_ms <= 0:
+        return 0.0, "low"
+    self_ms = wall_exclusive_time_ms(node, parallel_divisor)
+    share = min(100.0, max(0.0, (self_ms / total_ms) * 100.0))
     tier: Literal["high", "medium", "low"] = (
         "high" if share >= 40.0 else ("medium" if share >= 15.0 else "low")
     )

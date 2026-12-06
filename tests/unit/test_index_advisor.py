@@ -45,6 +45,10 @@ def test_index_advisor_orders_eq_by_cardinality_and_builds_partial_and_covering(
 
     assert any(r.columns == ("dealership_id", "status", "price_eur") for r in recs)
     assert any(r.where_clause == "status = 'maintenance'" for r in recs)
+    assert any(
+        r.where_clause == "status = 'maintenance'" and set(r.include_columns) == {"id", "vin"}
+        for r in recs
+    )
     assert any(set(r.include_columns) == {"id", "vin"} for r in recs)
     assert all("CONCURRENTLY" in r.concurrent_ddl for r in recs)
 
@@ -146,6 +150,11 @@ def test_index_advisor_proposes_gin_trgm_for_leading_ilike() -> None:
     assert len(recs) == 1
     assert recs[0].access_method == "gin"
     assert "gin_trgm_ops" in recs[0].ddl
+
+    recs_no_trgm = recommend_indexes(
+        extract_query_structure(sql, tables), tables, pg_trgm_available=False
+    )
+    assert "CREATE EXTENSION pg_trgm;" in recs_no_trgm[0].rationale
 
 
 def test_index_advisor_handles_or_predicates_and_non_public_schema() -> None:

@@ -14,6 +14,7 @@ import psycopg
 import sqlglot
 from psycopg import sql as pg_sql
 from sqlglot import exp
+from sqlglot.errors import ParseError
 
 from pgopt.analyzer import analyze_query
 from pgopt.catalog.inspector import audit_indexes
@@ -45,11 +46,15 @@ def _summarize_plan(plan: ExecutionPlan) -> str:
     return plan.root.node_type
 
 
-def _has_ordered_limit(sql: str) -> bool:
-    tree = sqlglot.parse_one(sql, read="postgres")
-    return isinstance(tree, exp.Query) and bool(
-        tree.args.get("order") is not None and tree.args.get("limit") is not None
-    )
+def _has_top_level_order(sql: str) -> bool:
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except ParseError as exc:
+        raise ValueError(f"Invalid SQL syntax: {exc}") from exc
+    return isinstance(tree, exp.Query) and tree.args.get("order") is not None
+
+
+_has_ordered_limit = _has_top_level_order
 
 
 def _result_fingerprint(conn: psycopg.Connection, sql: str, *, ordered: bool) -> tuple[int, str]:
@@ -209,7 +214,7 @@ def benchmark_query(
 ) -> BenchmarkResult:
     """Measure Before/After performance, verify equivalence, and clean up temp indexes."""
     report = analyze_query(sql, dsn=dsn, use_hypopg=True, analyze_runtime=True)
-    ordered = _has_ordered_limit(sql)
+    ordered = _has_top_level_order(sql)
     target_sql = report.optimized_sql if (apply_rewrites and report.optimized_sql) else sql
     applied_actions: list[str] = []
     if apply_rewrites and report.optimized_sql:
@@ -321,7 +326,7 @@ def _benchmark_index_audit_scenario(
     warmup: int = 1,
 ) -> BenchmarkResult:
     """Measure BEFORE with redundant/unused indexes, drop audited bloat, then measure AFTER."""
-    ordered = _has_ordered_limit(scenario.sql)
+    ordered = _has_top_level_order(scenario.sql)
     with connect(dsn) as ro_conn:
         before, before_plan, before_hash = _measure_query(
             ro_conn, scenario.sql, warmup=warmup, runs=runs, ordered=ordered

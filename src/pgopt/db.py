@@ -8,6 +8,7 @@ from typing import Any
 import psycopg
 import sqlglot
 from sqlglot import exp
+from sqlglot.errors import ParseError
 
 DEFAULT_DSN = "postgresql://pgopt:pgopt@localhost:5433/pgopt"
 
@@ -41,7 +42,10 @@ def _validate_single_statement(sql: str) -> str:
     cleaned = sql.strip()
     if not cleaned:
         raise ValueError("SQL query must not be empty.")
-    raw_stmts = [stmt for stmt in sqlglot.parse(cleaned, read="postgres") if stmt is not None]
+    try:
+        raw_stmts = [stmt for stmt in sqlglot.parse(cleaned, read="postgres") if stmt is not None]
+    except ParseError as exc:
+        raise ValueError(f"Invalid SQL syntax: {exc}") from exc
     stmts = [stmt for stmt in raw_stmts if not isinstance(stmt, exp.Semicolon)]
     if not stmts:
         raise ValueError("SQL query must not be empty.")

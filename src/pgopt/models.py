@@ -25,6 +25,7 @@ class PlanNode(BaseModel):
     actual_total_time_ms: float | None = Field(default=None, alias="Actual Total Time")
     actual_rows: float | None = Field(default=None, alias="Actual Rows")
     actual_loops: int = Field(default=1, alias="Actual Loops")
+    workers_launched: int = Field(default=0, alias="Workers Launched")
     rows_removed_by_filter: int = Field(default=0, alias="Rows Removed by Filter")
     heap_fetches: int = Field(default=0, alias="Heap Fetches")
     shared_hit_blocks: int = Field(default=0, alias="Shared Hit Blocks")
@@ -135,6 +136,8 @@ class IndexInfo:
     definition: str = ""
     size_bytes: int = 0
     idx_scan: int = 0
+    indoption: tuple[int, ...] = ()
+    opclass_oids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +162,8 @@ class TableInfo:
     indexes: tuple[IndexInfo, ...] = ()
     foreign_keys: tuple[ForeignKeyInfo, ...] = ()
     column_stats: dict[str, ColumnStats] = field(default_factory=dict)
+    not_null_columns: frozenset[str] = frozenset()
+    is_partitioned: bool = False
 
 
 @dataclass(frozen=True, slots=True)

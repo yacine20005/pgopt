@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import textwrap
 from pathlib import Path
 
 import matplotlib
@@ -18,7 +19,10 @@ _ACCENT_COLOR = "#1d4ed8"
 
 
 def _labels(results: list[BenchmarkResult]) -> list[str]:
-    return [f"{r.scenario_id or 'Q'}: {r.title[:28]}" for r in results]
+    return [
+        f"{r.scenario_id or 'Q'}: {textwrap.shorten(r.title, width=38, placeholder='…')}"
+        for r in results
+    ]
 
 
 def _save_grouped_bar_chart(
@@ -35,7 +39,7 @@ def _save_grouped_bar_chart(
     y = list(range(len(labels)))
     height = 0.36
     fig_h = max(4.5, 0.55 * len(labels) + 1.5)
-    fig, ax = plt.subplots(figsize=(11, fig_h))
+    fig, ax = plt.subplots(figsize=(12.5, fig_h))
     ax.barh([i + height / 2 for i in y], before_vals, height, label="Before", color=_BEFORE_COLOR)
     ax.barh([i - height / 2 for i in y], after_vals, height, label="After", color=_AFTER_COLOR)
     ax.set_xscale("log")
@@ -74,7 +78,7 @@ def generate_benchmark_charts(results: list[BenchmarkResult], output_dir: Path) 
         [f"{b:.2f} -> {a:.2f} ms ({r.speedup:.1f}x)" for b, a, r in zip(before_ms, after_ms, results, strict=True)],
         xlabel="Median Execution Time (ms, log scale)",
         title="Query Execution Latency: Before vs After Optimization",
-        xlim_mult=8.0,
+        xlim_mult=18.0,
     )
 
     buf_before = [float(max(r.buffers_before, 1)) for r in results]
@@ -87,11 +91,11 @@ def generate_benchmark_charts(results: list[BenchmarkResult], output_dir: Path) 
         [f"{int(b):,} -> {int(a):,}" for b, a in zip(buf_before, buf_after, strict=True)],
         xlabel="Shared Buffers Accessed (blocks, log scale)",
         title="Buffer I/O Footprint: Before vs After Optimization",
-        xlim_mult=6.0,
+        xlim_mult=12.0,
     )
 
     # Speedup Factor
-    fig, ax = plt.subplots(figsize=(10, fig_h))
+    fig, ax = plt.subplots(figsize=(11.5, fig_h))
     speedups = [max(r.speedup, 0.1) for r in results]
     colors = [_AFTER_COLOR if s >= 1.5 else _BEFORE_COLOR for s in speedups]
     ax.barh(y, speedups, height=0.55, color=colors)
@@ -104,7 +108,7 @@ def generate_benchmark_charts(results: list[BenchmarkResult], output_dir: Path) 
     ax.grid(axis="x", linestyle="--", alpha=0.35)
     for i, s in enumerate(speedups):
         ax.text(s * 1.10, i, f"{s:.2f}x", va="center", fontsize=8)
-    ax.set_xlim(right=max(speedups) * 3.0)
+    ax.set_xlim(right=max(speedups) * 5.0)
     fig.tight_layout()
     speedup_path = output_dir / "benchmark_speedup.png"
     fig.savefig(speedup_path, dpi=150)

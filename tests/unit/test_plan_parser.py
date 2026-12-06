@@ -5,7 +5,12 @@ from __future__ import annotations
 import pytest
 
 from pgopt.models import TableInfo
-from pgopt.plan.parser import node_time_share, parse_explain_json
+from pgopt.plan.parser import (
+    build_parallel_divisors,
+    node_time_share,
+    parse_explain_json,
+    wall_exclusive_time_ms,
+)
 from pgopt.plan.rules import analyze_plan
 
 
@@ -105,6 +110,43 @@ def test_parse_parallel_gather_clamps_exclusive_time() -> None:
     assert plan.root.exclusive_time_ms == 0.0
     assert plan.root.children[0].total_actual_rows == pytest.approx(500.0)
     assert plan.root.children[0].q_error == pytest.approx(2.0)
+
+    divisors = build_parallel_divisors(plan.root)
+    scan = plan.root.children[0]
+    share, _ = node_time_share(scan, 20.5, True, divisors[id(scan)])
+    assert 0.0 < share <= 100.0
+    assert wall_exclusive_time_ms(scan, divisors[id(scan)]) == pytest.approx(15.0)
+
+
+def test_unfiltered_seq_scan_suggestion_mentions_filter_or_order() -> None:
+    payload = {
+        "Plan": {
+            "Node Type": "Limit",
+            "Total Cost": 1200.0,
+            "Plan Rows": 20,
+            "Actual Total Time": 12.0,
+            "Actual Rows": 20,
+            "Actual Loops": 1,
+            "Plans": [
+                {
+                    "Node Type": "Seq Scan",
+                    "Relation Name": "vehicles",
+                    "Total Cost": 1200.0,
+                    "Plan Rows": 200_000,
+                    "Actual Total Time": 11.5,
+                    "Actual Rows": 20,
+                    "Actual Loops": 1,
+                }
+            ],
+        },
+        "Execution Time": 12.1,
+    }
+    plan = parse_explain_json(payload)
+    findings = analyze_plan(plan, tables={"vehicles": TableInfo("public", "vehicles", 200_000, 2000)})
+    seq_findings = [f for f in findings if f.rule_id == "SEQ_SCAN_LARGE_TABLE"]
+    assert len(seq_findings) == 1
+    assert "covering the filter predicate" not in (seq_findings[0].suggestion or "")
+    assert "ORDER BY" in (seq_findings[0].suggestion or "")
 
 
 def test_parse_explain_json_rejects_invalid_payload() -> None:
