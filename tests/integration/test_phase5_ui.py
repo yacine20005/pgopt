@@ -9,8 +9,8 @@ from textual.widgets import DataTable, RichLog, Static, TabbedContent, TextArea,
 from typer.testing import CliRunner
 
 from pgopt.cli.main import app
-from pgopt.models import BenchmarkResult, ExecutionPlan, PlanNode, RunMetrics
-from pgopt.tui.app import PgOptApp, _format_sql_display
+from pgopt.models import BenchmarkResult, ExecutionPlan, Finding, PlanNode, RunMetrics
+from pgopt.tui.app import PgOptApp, _format_sql_display, _short_audit_action
 
 
 def test_cli_analyze_json_and_markdown() -> None:
@@ -29,6 +29,10 @@ def test_cli_analyze_json_and_markdown() -> None:
     assert res_err.exit_code == 1
     assert "Error:" in res_err.output
     assert "Traceback" not in res_err.output
+
+    res_pk = runner.invoke(app, ["analyze", "SELECT id FROM vehicles WHERE id = 1;", "--format", "json"])
+    assert res_pk.exit_code == 0, res_pk.output
+    assert json.loads(res_pk.output)["hypopg_used"] is True
 
 
 def test_cli_audit_and_benchmark() -> None:
@@ -117,6 +121,18 @@ def test_tui_negative_cost_delta_and_sql_formatting() -> None:
         "SELECT id FROM sales WHERE dealership_id = 7 AND EXTRACT(YEAR FROM sale_date) = 2025;"
     )
     assert "EXTRACT(YEAR FROM sale_date)" in formatted
+    assert (
+        _short_audit_action(
+            Finding(
+                "UNINDEXED_FOREIGN_KEY",
+                "medium",
+                "FK",
+                "msg",
+                suggestion="CREATE INDEX CONCURRENTLY idx_events_acc ON analytics.events (account_id);",
+            )
+        )
+        == "INDEX (account_id)"
+    )
 
     plan = ExecutionPlan(root=PlanNode(node_type="Seq Scan"))
     metrics = RunMetrics(31.5, 32.0, 31.0, 100.0, 100, 0, 10, "Seq Scan")

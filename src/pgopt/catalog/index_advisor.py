@@ -246,7 +246,12 @@ def recommend_indexes(
                 continue
             freq = _mcv_frequency(stats, pred.literal_value)
             if freq is not None and freq <= 0.10:
-                where_expr = f"{pred.column} = {_format_where_literal(pred.literal_value)}"
+                val_sql = (
+                    pred.literal_sql
+                    if pred.literal_sql is not None
+                    else _format_where_literal(pred.literal_value)
+                )
+                where_expr = f"{pred.column} = {val_sql}"
                 other_cols = tuple(
                     c for c in [*eq_cols, *range_cols, *order_cols] if c != pred.column
                 ) or (pred.column,)

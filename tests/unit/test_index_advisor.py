@@ -175,3 +175,34 @@ def test_index_advisor_handles_or_predicates_and_non_public_schema() -> None:
     assert all(r.where_clause is None for r in recs)
     assert all(r.schema == "analytics" for r in recs)
     assert all("ON analytics.events" in r.ddl for r in recs)
+
+    # Qualified star (v.*) must not generate INCLUDE (*), and numeric strings stay quoted.
+    star_recs = recommend_indexes(
+        extract_query_structure("SELECT v.* FROM analytics.events v WHERE v.latency_ms > 500;", tables),
+        tables,
+    )
+    assert not any("INCLUDE (*)" in r.ddl for r in star_recs)
+
+    zip_tbl = {
+        "dealerships": TableInfo(
+            schema="public",
+            name="dealerships",
+            estimated_rows=10_000,
+            pages=100,
+            column_stats={
+                "postal_code": ColumnStats(
+                    name="postal_code",
+                    n_distinct=10.0,
+                    most_common_vals=("75001", "69001"),
+                    most_common_freqs=(0.02, 0.98),
+                )
+            },
+        )
+    }
+    zip_recs = recommend_indexes(
+        extract_query_structure(
+            "SELECT id FROM dealerships WHERE postal_code = '75001' AND city = 'Paris';", zip_tbl
+        ),
+        zip_tbl,
+    )
+    assert any(r.where_clause == "postal_code = '75001'" for r in zip_recs)

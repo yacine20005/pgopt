@@ -133,7 +133,7 @@ def _short_audit_action(finding: Finding) -> str:
     if s.upper().startswith("DROP INDEX"):
         target = s.split()[-1].rstrip(";")
         return f"DROP {target}"
-    match = re.search(r"ON\s+\w+\s*(\([^)]+\))", s, re.IGNORECASE)
+    match = re.search(r"ON\s+[\w.]+\s*(\([^)]+\))", s, re.IGNORECASE)
     if match:
         return f"INDEX {match.group(1)}"
     return _truncate(s or "—", 32)

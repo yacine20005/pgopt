@@ -58,8 +58,9 @@ def validate_candidates_with_hypopg(
     min_reduction_pct: float = 10.0,
 ) -> tuple[list[IndexRecommendation], bool]:
     """Test candidate indexes virtually with HypoPG and return validated recommendations."""
-    if not candidates or not has_hypopg(conn):
-        return candidates, False
+    hyp_available = has_hypopg(conn)
+    if not hyp_available or not candidates:
+        return candidates, hyp_available
 
     baseline_plan = parse_explain_json(explain_query(conn, sql, analyze=False))
     baseline_cost = baseline_plan.total_cost

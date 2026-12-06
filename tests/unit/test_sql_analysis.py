@@ -169,3 +169,8 @@ def test_rewriter_edge_cases_or_precedence_not_extract_aggregate_and_int_div() -
     assert not recs_rep and "33.33" not in rw_rep
 
     assert _validate_single_statement("SELECT 1; -- trailing comment") == "SELECT 1"
+
+    q_qual_star = "SELECT v.* FROM vehicles v WHERE v.mileage_km < 3000;"
+    assert extract_query_structure(q_qual_star).select_star is True
+    _, star_recs = apply_rewrites(q_qual_star)
+    assert any(r.rule_id == "SELECT_STAR_PROJECTION" for r in star_recs)

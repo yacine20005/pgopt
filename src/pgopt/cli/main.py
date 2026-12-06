@@ -91,8 +91,8 @@ def _render_plan_tree(plan: ExecutionPlan) -> Tree:
     def _node_label(node: PlanNode) -> str:
         share, tier = node_time_share(node, total_ms, plan.analyzed)
         color = {"high": "red", "medium": "yellow", "low": "green"}[tier]
-        target = f" on [bold]{node.relation_name}[/bold]" if node.relation_name else ""
-        idx = f" using [cyan]{node.index_name}[/cyan]" if node.index_name else ""
+        target = f" on [bold]{escape(node.relation_name)}[/bold]" if node.relation_name else ""
+        idx = f" using [cyan]{escape(node.index_name)}[/cyan]" if node.index_name else ""
         if plan.analyzed:
             metrics = (
                 f"self=[{color}]{node.exclusive_time_ms:.2f}ms ({share:.0f}%)[/{color}], "
@@ -101,7 +101,10 @@ def _render_plan_tree(plan: ExecutionPlan) -> Tree:
             )
         else:
             metrics = f"est_rows={node.plan_rows:.0f}"
-        return f"[bold]{node.node_type}[/bold]{idx}{target} (cost={node.total_cost:.1f}, {metrics})"
+        return (
+            f"[bold]{escape(node.node_type)}[/bold]{idx}{target} "
+            f"(cost={node.total_cost:.1f}, {metrics})"
+        )
 
     def _add(branch: Tree, node: PlanNode) -> None:
         child_branch = branch.add(_node_label(node))
@@ -138,19 +141,21 @@ def _render_analysis_terminal(report: AnalysisReport) -> None:
             style = _SEV_STYLE.get(f.severity, "white")
             ftable.add_row(
                 f"[{style}]{f.severity.upper()}[/{style}]",
-                f.rule_id,
-                f.message,
-                f.suggestion or "-",
+                escape(f.rule_id),
+                escape(f.message),
+                escape(f.suggestion or "-"),
             )
         console.print(ftable)
 
     if report.rewrites:
         for rw in report.rewrites:
             tag = "AUTO-APPLIED" if rw.auto_apply else "ADVISORY"
-            body = f"[bold]{rw.title}[/bold] ({tag})\n{rw.rationale}"
+            body = f"[bold]{escape(rw.title)}[/bold] ({tag})\n{escape(rw.rationale)}"
             if rw.caveat:
-                body += f"\n[dim]Caveat: {rw.caveat}[/dim]"
-            console.print(Panel(body, title=f"Rewrite: {rw.rule_id}", border_style="yellow"))
+                body += f"\n[dim]Caveat: {escape(rw.caveat)}[/dim]"
+            console.print(
+                Panel(body, title=f"Rewrite: {escape(rw.rule_id)}", border_style="yellow")
+            )
         if report.optimized_sql:
             console.print(
                 Panel(
@@ -172,7 +177,12 @@ def _render_analysis_terminal(report: AnalysisReport) -> None:
                 if rec.hypopg_validated and rec.cost_reduction_pct is not None
                 else "[dim]unverified[/dim]"
             )
-            itable.add_row(rec.table, rec.access_method.upper(), drop_str, rec.concurrent_ddl)
+            itable.add_row(
+                escape(rec.table),
+                rec.access_method.upper(),
+                drop_str,
+                escape(rec.concurrent_ddl),
+            )
         console.print(itable)
     elif not report.findings and not report.rewrites:
         console.print("[green]No optimization issues detected.[/green]")
@@ -355,7 +365,7 @@ def benchmark(
         eq = "[green]OK[/green]" if r.results_equivalent else "[red]FAIL[/red]"
         table.add_row(
             r.scenario_id or "-",
-            r.title,
+            escape(r.title),
             f"{r.before.median_ms:.2f} ms",
             f"{r.after.median_ms:.2f} ms",
             f"{r.speedup:.2f}x",
@@ -407,10 +417,10 @@ def audit_indexes_cmd(
         style = _SEV_STYLE.get(f.severity, "white")
         table.add_row(
             f"[{style}]{f.severity.upper()}[/{style}]",
-            f.rule_id,
-            f.table or "-",
-            f.message,
-            f.suggestion or "-",
+            escape(f.rule_id),
+            escape(f.table or "-"),
+            escape(f.message),
+            escape(f.suggestion or "-"),
         )
     console.print(table)
 

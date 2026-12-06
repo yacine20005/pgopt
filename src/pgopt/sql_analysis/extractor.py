@@ -24,6 +24,7 @@ class PredicateInfo:
     literal_value: str | None = None
     raw_sql: str = ""
     in_or: bool = False
+    literal_sql: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +109,12 @@ def _literal_as_str(node: exp.Expression | None) -> str | None:
     return None
 
 
+def _literal_as_sql(node: exp.Expression | None) -> str | None:
+    if node is None or _literal_as_str(node) is None:
+        return None
+    return node.sql("postgres")
+
+
 def _extract_wrapped_columns(node: exp.Expression) -> list[exp.Column]:
     return [c for c in node.find_all(exp.Column) if c.name]
 
@@ -143,13 +150,29 @@ def _classify_predicate(
         if isinstance(left, exp.Column) and not isinstance(right, exp.Subquery):
             tbl, col = _resolve_column(left, alias_map, tables_meta)
             predicates.append(
-                PredicateInfo(tbl, col, "eq", _literal_as_str(right), node.sql("postgres"), in_or)
+                PredicateInfo(
+                    tbl,
+                    col,
+                    "eq",
+                    _literal_as_str(right),
+                    node.sql("postgres"),
+                    in_or,
+                    _literal_as_sql(right),
+                )
             )
             return
         if isinstance(right, exp.Column) and not isinstance(left, exp.Subquery):
             tbl, col = _resolve_column(right, alias_map, tables_meta)
             predicates.append(
-                PredicateInfo(tbl, col, "eq", _literal_as_str(left), node.sql("postgres"), in_or)
+                PredicateInfo(
+                    tbl,
+                    col,
+                    "eq",
+                    _literal_as_str(left),
+                    node.sql("postgres"),
+                    in_or,
+                    _literal_as_sql(left),
+                )
             )
             return
 
@@ -220,10 +243,13 @@ def extract_query_structure(
 
     if isinstance(tree, exp.Select):
         for expr in tree.expressions:
-            if isinstance(expr, exp.Star):
+            if expr.is_star:
                 select_star = True
             else:
                 for col_node in expr.find_all(exp.Column):
+                    if col_node.is_star:
+                        select_star = True
+                        continue
                     tbl, col_name = _resolve_column(col_node, alias_map, tables_meta)
                     if tbl:
                         cols = projected.setdefault(tbl, [])

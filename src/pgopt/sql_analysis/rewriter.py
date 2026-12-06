@@ -365,7 +365,7 @@ def apply_rewrites(sql: str) -> tuple[str, list[RewriteRecommendation]]:
 
     # Advisory-only rules (do not alter query output automatically)
     for select in tree.find_all(exp.Select):
-        if any(isinstance(e, exp.Star) for e in select.expressions):
+        if any(e.is_star for e in select.expressions):
             recommendations.append(
                 RewriteRecommendation(
                     rule_id="SELECT_STAR_PROJECTION",
