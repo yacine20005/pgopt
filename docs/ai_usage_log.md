@@ -77,7 +77,7 @@ Chaque fichier, commande et résultat est vérifié localement (60 tests `pytest
 ## 7. Journal des installations locales (machine hôte)
 
 > **Outils système installés (via Homebrew)** : `colima` (`0.10.3`) et sa dépendance `lima` (`2.3.0`) pour exécuter un démon Docker 100 % CLI sans interface graphique Docker Desktop (`colima start --vm-type vz --cpu 2 --memory 4`, port hôte `5433` pour éviter tout conflit avec PostgreSQL 18 natif sur `5432`).  
-> **Dépendances Python** : toutes isolées dans l'environnement virtuel `/Users/yacine/Perso/S7/BDD/Projet/pgopt/.venv` (Python 3.11.18 via `/opt/homebrew/bin/python3.11`).
+> **Dépendances Python** : toutes isolées dans l'environnement virtuel `/Users/yacine/Perso/pgopt/.venv` (Python 3.11.18 via `/opt/homebrew/bin/python3.11`).
 
 | Date | Composant / Paquet | Version | Emplacement |
 |---|---|---|---|
