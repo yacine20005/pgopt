@@ -156,6 +156,7 @@ def _add_candidate(
             ddl=ddl,
             concurrent_ddl=concurrent_ddl,
             rationale=rationale,
+            schema=table_info.schema,
         )
     )
 

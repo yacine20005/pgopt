@@ -177,6 +177,7 @@ class IndexRecommendation:
     baseline_cost: float | None = None
     estimated_cost: float | None = None
     cost_reduction_pct: float | None = None
+    schema: str = "public"
 
 
 @dataclass(frozen=True, slots=True)

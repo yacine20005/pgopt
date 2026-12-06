@@ -7,6 +7,7 @@ from typing import Any
 
 import psycopg
 import sqlglot
+from sqlglot import exp
 
 DEFAULT_DSN = "postgresql://pgopt:pgopt@localhost:5433/pgopt"
 
@@ -40,11 +41,14 @@ def _validate_single_statement(sql: str) -> str:
     cleaned = sql.strip()
     if not cleaned:
         raise ValueError("SQL query must not be empty.")
-    stmts = [stmt for stmt in sqlglot.parse(cleaned, read="postgres") if stmt is not None]
+    raw_stmts = [stmt for stmt in sqlglot.parse(cleaned, read="postgres") if stmt is not None]
+    stmts = [stmt for stmt in raw_stmts if not isinstance(stmt, exp.Semicolon)]
     if not stmts:
         raise ValueError("SQL query must not be empty.")
     if len(stmts) > 1:
         raise ValueError("Only a single SQL statement is allowed in explain_query.")
+    if any(isinstance(stmt, exp.Semicolon) for stmt in raw_stmts):
+        return stmts[0].sql("postgres")
     return cleaned.removesuffix(";").strip()
 
 

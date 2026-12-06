@@ -150,3 +150,22 @@ def test_rewriter_edge_cases_or_precedence_not_extract_aggregate_and_int_div() -
     q_dec_div = "SELECT id FROM vehicles WHERE price_eur / 1.2 > 10000;"
     rw_dec_div, _ = apply_rewrites(q_dec_div)
     assert "price_eur > 12000" in rw_dec_div
+
+    # Edge cases from second audit pass
+    q_having_nogroup = "SELECT COUNT(*) FROM vehicles HAVING 1 = 0;"
+    rw_nogroup, recs_nogroup = apply_rewrites(q_having_nogroup)
+    assert not recs_nogroup and "WHERE" not in rw_nogroup
+
+    q_self_subq = "SELECT id FROM vehicles WHERE id NOT IN (SELECT model_id FROM vehicles);"
+    rw_self, recs_self = apply_rewrites(q_self_subq)
+    assert not recs_self and "EXISTS" not in rw_self
+
+    q_select_arith = "SELECT id, (price_eur * 1.2 > 84000) AS is_luxury FROM vehicles;"
+    rw_sel_arith, recs_sel_arith = apply_rewrites(q_select_arith)
+    assert not recs_sel_arith and rw_sel_arith != ""
+
+    q_repeating = "SELECT id FROM vehicles WHERE price_eur * 3 = 100;"
+    rw_rep, recs_rep = apply_rewrites(q_repeating)
+    assert not recs_rep and "33.33" not in rw_rep
+
+    assert _validate_single_statement("SELECT 1; -- trailing comment") == "SELECT 1"

@@ -54,7 +54,11 @@ def analyze_query(
             t for t in sqlglot.parse_one(sql, read="postgres").find_all(exp.Table) if t.name
         ]
         ast_tables = {t.name for t in ast_table_nodes}
-        target_schemas = {t.db for t in ast_table_nodes if t.db} | {"public"}
+        explicit_schemas = {t.db for t in ast_table_nodes if t.db}
+        has_unqualified = any(not t.db for t in ast_table_nodes)
+        target_schemas = explicit_schemas | (
+            {"public"} if (has_unqualified or not explicit_schemas) else set()
+        )
         referenced_tables = ast_tables | {
             node.relation_name for node in plan.root.walk() if node.relation_name
         }

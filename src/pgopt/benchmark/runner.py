@@ -124,6 +124,13 @@ def _measure_query(
     return metrics, rep_plan, fp_hash
 
 
+def _pg_ident(schema: str, name: str) -> pg_sql.Composable:
+    """Return a qualified pg_sql.Identifier when schema is not public."""
+    if schema and schema != "public":
+        return pg_sql.Identifier(schema, name)
+    return pg_sql.Identifier(name)
+
+
 def _make_temp_index_ddl(ddl: str, seq: int) -> tuple[str, str]:
     """Rewrite CREATE INDEX <name> to a unique temporary pgopt_bench_<seq>_<name>."""
     match = re.match(r"^\s*CREATE\s+INDEX\s+([a-zA-Z0-9_]+)\s+ON\s+(.+)$", ddl, re.IGNORECASE)
@@ -215,11 +222,12 @@ def benchmark_query(
 
     # Select at most top-1 recommended index per table to keep benchmark clean and fair.
     chosen_indexes = []
-    seen_tables: set[str] = set()
+    seen_tables: set[tuple[str, str]] = set()
     if apply_indexes:
         for rec in report.index_recommendations:
-            if rec.table not in seen_tables:
-                seen_tables.add(rec.table)
+            key = (rec.schema, rec.table)
+            if key not in seen_tables:
+                seen_tables.add(key)
                 chosen_indexes.append(rec)
 
     stale_tables: list[str] = []
@@ -232,22 +240,31 @@ def benchmark_query(
             ):
                 stale_tables.append(finding.table)
 
-    temp_names: list[str] = []
+    schema_by_table = {
+        t.name: t.db
+        for t in sqlglot.parse_one(sql, read="postgres").find_all(exp.Table)
+        if t.name and t.db
+    }
+    temp_indexes: list[tuple[str, str]] = []
     with connect(dsn, autocommit=True) as admin_conn:
         try:
             with admin_conn.cursor() as cur:
                 for seq, rec in enumerate(chosen_indexes, start=1):
                     t_name, t_ddl = _make_temp_index_ddl(rec.ddl, seq)
-                    temp_names.append(t_name)
+                    temp_indexes.append((rec.schema, t_name))
                     cur.execute(
-                        pg_sql.SQL("DROP INDEX IF EXISTS {};").format(pg_sql.Identifier(t_name))
+                        pg_sql.SQL("DROP INDEX IF EXISTS {};").format(
+                            _pg_ident(rec.schema, t_name)
+                        )
                     )
                     cur.execute(t_ddl)
                     applied_actions.append(rec.ddl)
 
-                analyze_targets = sorted(set(seen_tables) | set(stale_tables))
-                for tbl in analyze_targets:
-                    cur.execute(pg_sql.SQL("ANALYZE {};").format(pg_sql.Identifier(tbl)))
+                analyze_targets = sorted(
+                    seen_tables | {(schema_by_table.get(tbl, "public"), tbl) for tbl in stale_tables}
+                )
+                for sch, tbl in analyze_targets:
+                    cur.execute(pg_sql.SQL("ANALYZE {};").format(_pg_ident(sch, tbl)))
                 for tbl in stale_tables:
                     applied_actions.append(f"ANALYZE {tbl};")
 
@@ -257,9 +274,9 @@ def benchmark_query(
                 )
         finally:
             with admin_conn.cursor() as cur:
-                for t_name in temp_names:
+                for sch, t_name in temp_indexes:
                     cur.execute(
-                        pg_sql.SQL("DROP INDEX IF EXISTS {};").format(pg_sql.Identifier(t_name))
+                        pg_sql.SQL("DROP INDEX IF EXISTS {};").format(_pg_ident(sch, t_name))
                     )
 
     return _build_benchmark_result(

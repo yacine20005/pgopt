@@ -152,4 +152,5 @@ def test_index_advisor_handles_or_predicates_and_non_public_schema() -> None:
     assert ("latency_ms",) in cols
     assert ("status", "latency_ms") not in cols
     assert all(r.where_clause is None for r in recs)
+    assert all(r.schema == "analytics" for r in recs)
     assert all("ON analytics.events" in r.ddl for r in recs)

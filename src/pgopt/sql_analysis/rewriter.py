@@ -71,6 +71,8 @@ def _rewrite_extract_year(tree: exp.Expression) -> bool:
     """Rewrite EXTRACT(YEAR FROM col) = YYYY into an index-friendly date range."""
     changed = False
     for eq in list(tree.find_all(exp.EQ)):
+        if eq.find_ancestor(exp.Where, exp.Join, exp.Having) is None:
+            continue
         left, right = eq.left, eq.right
         if isinstance(right, exp.Extract) and isinstance(left, exp.Literal):
             left, right = right, left
@@ -106,6 +108,8 @@ def _rewrite_arithmetic(tree: exp.Expression) -> bool:
     comp_types = (exp.EQ, exp.NEQ, exp.GT, exp.GTE, exp.LT, exp.LTE)
 
     for node in list(tree.find_all(*comp_types)):
+        if node.find_ancestor(exp.Where, exp.Join, exp.Having) is None:
+            continue
         comp_cls: type[exp.Binary] = type(node)
         left, right = node.left, node.right
 
@@ -140,6 +144,8 @@ def _rewrite_arithmetic(tree: exp.Expression) -> bool:
             if k == 0:
                 continue
             new_rhs = rhs_val / k
+            if new_rhs * k != rhs_val:
+                continue
             if k < 0:
                 new_cmp = _FLIP_COMPARISON[comp_cls]
         elif isinstance(left, exp.Div):
@@ -171,7 +177,7 @@ def _rewrite_having_pushdown(tree: exp.Expression) -> bool:
     changed = False
     for select in list(tree.find_all(exp.Select)):
         having = select.args.get("having")
-        if not isinstance(having, exp.Having):
+        if not isinstance(having, exp.Having) or select.args.get("group") is None:
             continue
         conjuncts = _split_and(having.this)
         pushable = [c for c in conjuncts if c.find(exp.AggFunc) is None]
@@ -241,6 +247,11 @@ def _rewrite_subquery_in(tree: exp.Expression, *, negated: bool) -> bool:
                 )
             else:
                 # Skip unqualified outer column in multi-table queries to avoid misbinding.
+                continue
+
+        if isinstance(outer_expr, exp.Column) and outer_expr.table:
+            inner_aliases = {t.alias_or_name for t in sub_select.find_all(exp.Table) if t.name}
+            if outer_expr.table in inner_aliases:
                 continue
 
         inner_expr = sub_select.expressions[0]
