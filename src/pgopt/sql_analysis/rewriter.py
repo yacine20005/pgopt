@@ -234,6 +234,19 @@ def _is_col_not_null(
     return col_expr.name in not_null_by_table.get(tbl_name, frozenset())
 
 
+def _in_positive_where_context(node: exp.Expression) -> bool:
+    """Return True if node sits in a positive WHERE/AND boolean context (not OR/NOT/SELECT)."""
+    cur = node.parent
+    while cur is not None:
+        if isinstance(cur, exp.Where):
+            return True
+        if isinstance(cur, (exp.And, exp.Paren)):
+            cur = cur.parent
+            continue
+        return False
+    return False
+
+
 def _rewrite_subquery_in(
     tree: exp.Expression,
     *,
@@ -257,6 +270,8 @@ def _rewrite_subquery_in(
                 continue
             in_node = node
             target = node
+            if not _in_positive_where_context(target):
+                continue
 
         subquery = in_node.args.get("query")
         if not isinstance(subquery, exp.Subquery):

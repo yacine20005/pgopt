@@ -227,7 +227,7 @@ Pour répondre à ces exigences sans compromettre l'intégrité des données, j'
 \subsection{Découpage modulaire et sûreté transactionnelle}
 \begin{itemize}[leftmargin=1.5em]
   \item \textbf{Modèles (\texttt{models.py})} : utilisation ciblée de \textbf{Pydantic v2} pour \texttt{PlanNode} (mappage direct des clés JSON de PostgreSQL avec alias \texttt{"Node Type"}, \texttt{"Actual Rows"}, etc., permettant un parseur concis de 83 lignes avec normalisation du parallélisme) et de \texttt{dataclass(frozen=True, slots=True)} pour les structures immuables de domaine.
-  \item \textbf{Sûreté (\texttt{db.py})} : la fonction \texttt{explain\_query} rejette les requêtes invalides ou lots multi-instructions via \texttt{sqlglot.parse\_one} (n'autorisant que \texttt{SELECT}/\texttt{WITH}/\texttt{VALUES}), ouvre une transaction en lecture seule (\texttt{SET LOCAL TRANSACTION READ ONLY}), impose un délai maximal (\texttt{statement\_timeout = 30000}), puis exécute un \texttt{ROLLBACK} dans le bloc \texttt{finally}. Ce choix assure le même isolement strict que les mécanismes transactionnels étudiés en cours.
+  \item \textbf{Sûreté (\texttt{db.py})} : la fonction \texttt{explain\_query} valide la syntaxe et l'unicité de l'instruction via \texttt{sqlglot.parse} (rejetant les requêtes invalides ou lots multi-instructions), ouvre une transaction en lecture seule (\texttt{SET LOCAL TRANSACTION READ ONLY}, qui bloque nativement tout \texttt{INSERT}/\texttt{UPDATE}/\texttt{DELETE} côté serveur), impose un délai maximal (\texttt{statement\_timeout = 30000}), puis exécute un \texttt{ROLLBACK} dans le bloc \texttt{finally}. Ce choix assure le même isolement strict que les mécanismes transactionnels étudiés en cours.
   \item \textbf{Orchestration (\texttt{analyzer.py})} : la fonction \texttt{analyze\_query} exécute l'analyse sur la requête originale \emph{et} sur la requête réécrite lorsqu'une réécriture automatique s'applique, évitant de recommander des index incompatibles avec un prédicat non-SARGable déjà corrigé.
 \end{itemize}
 
@@ -378,7 +378,7 @@ Pour chacun des 12 scénarios (\texttt{S01}–\texttt{S12}) :
     \textbf{S07} & Réécriture arithmétique \texttt{price\_eur * 1.2 > 84000} & 16,69 & 0,34 & \textbf{49,23$\times$} & 3\,288 & 27 & -98,13\% & OK \\
     \textbf{S08} & Recherche \texttt{ILIKE '\%brake\%'} + \texttt{GIN pg\_trgm} & 127,50 & 7,95 & \textbf{16,03$\times$} & 8\,337 & 6\,415 & -45,34\% & OK \\
     \textbf{S09} & Pushdown \texttt{HAVING $\rightarrow$ WHERE} + partiel couvrant & 13,72 & 1,32 & \textbf{10,39$\times$} & 8\,337 & 91 & -96,16\% & OK \\
-    \textbf{S10} & Sous-requête \texttt{NOT IN $\rightarrow$ NOT EXISTS} + index & 35,65 & 14,31 & \textbf{2,49$\times$} & 4\,763 & 809 & -44,86\% & OK \\
+    \textbf{S10} & Sous-requête \texttt{NOT IN $\rightarrow$ NOT EXISTS} + index & 35,65 & 14,30 & \textbf{2,49$\times$} & 4\,763 & 809 & -44,86\% & OK \\
     \textbf{S11} & Statistiques obsolètes (\texttt{ANALYZE}, correction \emph{Q-Error}) & 31,22 & 30,62 & 1,02$\times$ & 209\,815 & 209\,815 & +22,52\% & OK \\
     \textbf{S12} & Audit et suppression d'index redondants/inutilisés & 0,17 & 0,13 & \textbf{1,24$\times$} & 429 & 429 & 0,00\% & OK \\
     \bottomrule

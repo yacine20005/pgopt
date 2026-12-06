@@ -103,7 +103,7 @@ Measured on PostgreSQL 16.16 (5 runs + 1 warmup per phase, 12/12 semantic equiva
 | **S07** | Arithmetic `price_eur * 1.2 > 84000` rewrite | 16.69 | 0.34 | **49.23x** | 3,288 → 27 | 98.13% |
 | **S08** | Leading-wildcard `ILIKE '%brake%'` (`pg_trgm`) | 127.50 | 7.95 | **16.03x** | 8,337 → 6,415 | 45.34% |
 | **S09** | `HAVING` → `WHERE` pushdown + partial covering | 13.72 | 1.32 | **10.39x** | 8,337 → 91 | 96.16% |
-| **S10** | `NOT IN` → `NOT EXISTS` + indexes | 35.65 | 14.31 | **2.49x** | 4,763 → 809 | 44.86% |
+| **S10** | `NOT IN` → `NOT EXISTS` + indexes | 35.65 | 14.30 | **2.49x** | 4,763 → 809 | 44.86% |
 | **S11** | Stale statistics (`ANALYZE` Q-Error fix) | 31.22 | 30.62 | **1.02x** | 209,815 → 209,815 | -22.52% |
 | **S12** | Redundant & unused index audit cleanup | 0.17 | 0.13 | **1.24x** | 429 → 429 | 0.00% |
 

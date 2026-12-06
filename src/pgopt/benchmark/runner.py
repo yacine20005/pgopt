@@ -138,11 +138,17 @@ def _pg_ident(schema: str, name: str) -> pg_sql.Composable:
 
 def _make_temp_index_ddl(ddl: str, seq: int) -> tuple[str, str]:
     """Rewrite CREATE INDEX <name> to a unique temporary pgopt_bench_<seq>_<name>."""
-    match = re.match(r"^\s*CREATE\s+INDEX\s+([a-zA-Z0-9_]+)\s+ON\s+(.+)$", ddl, re.IGNORECASE)
+    match = re.match(
+        r'^\s*CREATE\s+INDEX\s+(?:"((?:[^"]|"")+)"|([a-zA-Z0-9_]+))\s+ON\s+(.+)$',
+        ddl,
+        re.IGNORECASE,
+    )
     if not match:
         raise ValueError(f"Unsupported CREATE INDEX DDL: {ddl}")
-    orig_name, rest = match.groups()
-    temp_name = f"pgopt_bench_{seq}_{orig_name}"[:63]
+    quoted_name, unquoted_name, rest = match.groups()
+    raw_name = quoted_name.replace('""', '"') if quoted_name is not None else unquoted_name
+    safe_suffix = re.sub(r"[^a-zA-Z0-9_]+", "_", raw_name).strip("_").lower() or "idx"
+    temp_name = f"pgopt_bench_{seq}_{safe_suffix}"[:63]
     return temp_name, f"CREATE INDEX {temp_name} ON {rest}"
 
 
@@ -310,7 +316,11 @@ def _filter_drop_ddls(
     for f in findings:
         if f.rule_id not in ("REDUNDANT_INDEX", "UNUSED_INDEX") or not f.suggestion:
             continue
-        target_name = f.suggestion.split()[-1].rstrip(";")
+        match = re.search(r'(?:"((?:[^"]|"")+)"|([a-zA-Z0-9_]+))\s*;?\s*$', f.suggestion)
+        if not match:
+            continue
+        quoted, unquoted = match.groups()
+        target_name = quoted.replace('""', '"') if quoted is not None else unquoted
         if allowed_indexes is not None and target_name not in allowed_indexes:
             continue
         if target_name not in active_indexes:

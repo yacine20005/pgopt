@@ -201,3 +201,23 @@ def test_invalid_sql_raises_value_error_and_not_in_null_safety() -> None:
     )
     assert "NOT EXISTS" in out_safe
     assert len(recs_safe) == 1 and recs_safe[0].auto_apply is True
+
+    # IN -> EXISTS must stay restricted to positive WHERE/AND contexts (three-valued NULL safety)
+    in_select, recs_in_sel = apply_rewrites(
+        "SELECT v.id IN (SELECT s.vehicle_id FROM sales s) FROM vehicles v;"
+    )
+    assert "EXISTS" not in in_select and not any(
+        r.rule_id == "IN_SUBQUERY_TO_EXISTS" for r in recs_in_sel
+    )
+    in_or, recs_in_or = apply_rewrites(
+        "SELECT v.id FROM vehicles v WHERE v.status = 'sold' OR v.id IN (SELECT s.vehicle_id FROM sales s);"
+    )
+    assert "EXISTS" not in in_or and not any(
+        r.rule_id == "IN_SUBQUERY_TO_EXISTS" for r in recs_in_or
+    )
+    in_and, recs_in_and = apply_rewrites(
+        "SELECT v.id FROM vehicles v WHERE v.status = 'sold' AND v.id IN (SELECT s.vehicle_id FROM sales s);"
+    )
+    assert "EXISTS" in in_and and any(
+        r.rule_id == "IN_SUBQUERY_TO_EXISTS" and r.auto_apply for r in recs_in_and
+    )

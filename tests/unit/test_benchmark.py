@@ -50,6 +50,10 @@ def test_make_temp_index_ddl_prefixes_and_truncates() -> None:
     assert len(name) <= 63
     assert ddl.startswith(f"CREATE INDEX {name} ON vehicles")
 
+    q_name, q_ddl = _make_temp_index_ddl('CREATE INDEX "Idx_Order_User" ON "Order" ("user");', 2)
+    assert q_name == "pgopt_bench_2_idx_order_user"
+    assert q_ddl == 'CREATE INDEX pgopt_bench_2_idx_order_user ON "Order" ("user");'
+
 
 def test_exports_and_chart_generation(tmp_path: Path) -> None:
     results = [
@@ -79,10 +83,15 @@ def test_filter_drop_ddls_matches_exact_active_index_name() -> None:
     findings = [
         Finding("REDUNDANT_INDEX", "medium", "Redundant", "dup", suggestion="DROP INDEX CONCURRENTLY IF EXISTS idx_sales_date;"),
         Finding("REDUNDANT_INDEX", "medium", "Redundant", "dup", suggestion="DROP INDEX CONCURRENTLY IF EXISTS idx_sales_date_extra;"),
+        Finding("UNUSED_INDEX", "low", "Unused", "unused", suggestion='DROP INDEX CONCURRENTLY IF EXISTS "SalesSchema"."Idx_Active";'),
+        Finding("UNUSED_INDEX", "low", "Unused", "unused", suggestion="DROP INDEX CONCURRENTLY IF EXISTS analytics.idx_unused;"),
         Finding("UNINDEXED_FOREIGN_KEY", "medium", "Missing FK", "fk", suggestion="CREATE INDEX CONCURRENTLY idx_fk ON sales (vehicle_id);"),
     ]
-    ddls = _filter_drop_ddls(findings, {"idx_sales_date"})
-    assert ddls == ["DROP INDEX CONCURRENTLY IF EXISTS idx_sales_date_extra;"]
+    ddls = _filter_drop_ddls(findings, {"idx_sales_date", "Idx_Active"})
+    assert ddls == [
+        "DROP INDEX CONCURRENTLY IF EXISTS idx_sales_date_extra;",
+        "DROP INDEX CONCURRENTLY IF EXISTS analytics.idx_unused;",
+    ]
     scoped = _filter_drop_ddls(findings, set(), allowed_indexes={"idx_sales_date_extra"})
     assert scoped == ["DROP INDEX CONCURRENTLY IF EXISTS idx_sales_date_extra;"]
     assert _pg_ident("public", "events").as_string(None) == '"events"'
