@@ -8,6 +8,7 @@ from pathlib import Path
 from pgopt.benchmark.charts import generate_benchmark_charts
 from pgopt.benchmark.runner import (
     _filter_drop_ddls,
+    _has_ordered_limit,
     _make_temp_index_ddl,
     _percentile,
     _pg_ident,
@@ -86,3 +87,4 @@ def test_filter_drop_ddls_matches_exact_active_index_name() -> None:
     assert scoped == ["DROP INDEX CONCURRENTLY IF EXISTS idx_sales_date_extra;"]
     assert _pg_ident("public", "events").as_string(None) == '"events"'
     assert _pg_ident("analytics", "events").as_string(None) == '"analytics"."events"'
+    assert _has_ordered_limit("SELECT id FROM vehicles UNION SELECT id FROM sales ORDER BY id LIMIT 1;")

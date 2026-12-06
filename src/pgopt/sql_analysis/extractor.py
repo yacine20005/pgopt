@@ -256,6 +256,7 @@ def extract_query_structure(
                         if col_name not in cols:
                             cols.append(col_name)
 
+    if isinstance(tree, exp.Query):
         has_limit = tree.args.get("limit") is not None
 
         order_node = tree.args.get("order")

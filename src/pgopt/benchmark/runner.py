@@ -47,7 +47,7 @@ def _summarize_plan(plan: ExecutionPlan) -> str:
 
 def _has_ordered_limit(sql: str) -> bool:
     tree = sqlglot.parse_one(sql, read="postgres")
-    return isinstance(tree, exp.Select) and bool(
+    return isinstance(tree, exp.Query) and bool(
         tree.args.get("order") is not None and tree.args.get("limit") is not None
     )
 
