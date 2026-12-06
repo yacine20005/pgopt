@@ -80,6 +80,27 @@ def test_index_advisor_different_partial_predicate_is_not_blocked() -> None:
     recs = recommend_indexes(extract_query_structure(sql, tables), tables)
     assert any(r.where_clause == "status = 'maintenance'" for r in recs)
 
+    existing_same = TableInfo(
+        schema="public",
+        name="vehicles",
+        estimated_rows=200_000,
+        pages=2_500,
+        indexes=(
+            IndexInfo(
+                name="idx_veh_maint_part",
+                table_name="vehicles",
+                access_method="btree",
+                key_columns=("dealership_id",),
+                predicate="((status)::character varying = 'maintenance'::character varying)",
+            ),
+        ),
+        column_stats=tables["vehicles"].column_stats,
+    )
+    recs_dup = recommend_indexes(
+        extract_query_structure(sql, {"vehicles": existing_same}), {"vehicles": existing_same}
+    )
+    assert not any(r.where_clause == "status = 'maintenance'" for r in recs_dup)
+
 
 def test_index_advisor_skips_existing_indexes_and_tiny_tables() -> None:
     tables = {

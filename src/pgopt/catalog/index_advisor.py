@@ -40,8 +40,9 @@ def _format_where_literal(literal: str) -> str:
 
 
 def _normalize_predicate(pred: str) -> str:
-    no_casts = re.sub(r"::[a-z0-9_ ]+", "", pred)
-    return re.sub(r"\s+", " ", no_casts.replace("(", "").replace(")", "").strip()).lower()
+    no_casts = re.sub(r"::[a-z0-9_]+(?:\s+varying)?", " ", pred, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+", " ", no_casts.replace("(", "").replace(")", "")).strip()
+    return re.sub(r"\s*=\s*", " = ", cleaned).lower()
 
 
 def _is_already_indexed(

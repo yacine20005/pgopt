@@ -87,3 +87,23 @@ def test_audit_table_indexes_detects_redundant_unused_and_missing_fk() -> None:
 
     assert ("UNINDEXED_FOREIGN_KEY", "vehicles") in by_rule
     assert "model_id" in by_rule[("UNINDEXED_FOREIGN_KEY", "vehicles")].title
+
+    analytics_tbl = {
+        "events": TableInfo(
+            schema="analytics",
+            name="events",
+            estimated_rows=50_000,
+            pages=500,
+            indexes=(IndexInfo("idx_events_unused", "events", "btree", ("user_id",), idx_scan=0),),
+            foreign_keys=(
+                ForeignKeyInfo("events_acc_fk", "events", ("account_id",), "accounts", ("id",)),
+            ),
+        )
+    }
+    ns_by_rule = {f.rule_id: f for f in audit_table_indexes(analytics_tbl)}
+    assert ns_by_rule["UNUSED_INDEX"].suggestion == (
+        "DROP INDEX CONCURRENTLY IF EXISTS analytics.idx_events_unused;"
+    )
+    assert ns_by_rule["UNINDEXED_FOREIGN_KEY"].suggestion == (
+        "CREATE INDEX CONCURRENTLY idx_events_account_id ON analytics.events (account_id);"
+    )

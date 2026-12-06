@@ -247,6 +247,7 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
 
     for table_name in sorted(tables):
         table = tables[table_name]
+        schema_prefix = f"{table.schema}." if table.schema and table.schema != "public" else ""
         redundant_names: set[str] = set()
 
         # 1. Redundant prefix / duplicate indexes
@@ -277,7 +278,7 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
                             f"({_format_bytes(idx.size_bytes)})."
                         ),
                         table=table_name,
-                        suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {idx.name};",
+                        suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {schema_prefix}{idx.name};",
                         metrics={"size_bytes": idx.size_bytes, "idx_scan": idx.idx_scan},
                     )
                 )
@@ -298,7 +299,7 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
                             "Verify pg_stat_reset() history before dropping in production."
                         ),
                         table=table_name,
-                        suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {idx.name};",
+                        suggestion=f"DROP INDEX CONCURRENTLY IF EXISTS {schema_prefix}{idx.name};",
                         metrics={"size_bytes": idx.size_bytes, "idx_scan": 0},
                     )
                 )
@@ -327,7 +328,8 @@ def audit_table_indexes(tables: dict[str, TableInfo]) -> list[Finding]:
                         ),
                         table=table_name,
                         suggestion=(
-                            f"CREATE INDEX CONCURRENTLY {idx_name} ON {table_name} ({cols_sql});"
+                            f"CREATE INDEX CONCURRENTLY {idx_name} "
+                            f"ON {schema_prefix}{table_name} ({cols_sql});"
                         ),
                         metrics={"table_rows": table.estimated_rows},
                     )
