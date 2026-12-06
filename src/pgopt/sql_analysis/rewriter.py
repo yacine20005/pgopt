@@ -56,10 +56,14 @@ def _split_and(node: exp.Expression | None) -> list[exp.Expression]:
     return [node]
 
 
+def _paren_if_or(node: exp.Expression) -> exp.Expression:
+    return exp.Paren(this=node) if isinstance(node, exp.Or) else node
+
+
 def _join_and(parts: list[exp.Expression]) -> exp.Expression:
-    expr = parts[0]
+    expr = _paren_if_or(parts[0])
     for part in parts[1:]:
-        expr = exp.And(this=expr, expression=part)
+        expr = exp.And(this=expr, expression=_paren_if_or(part))
     return expr
 
 
@@ -89,7 +93,7 @@ def _rewrite_extract_year(tree: exp.Expression) -> bool:
             this=exp.GTE(this=col.copy(), expression=start),
             expression=exp.LT(this=col.copy(), expression=end),
         )
-        if isinstance(eq.parent, exp.Or):
+        if isinstance(eq.parent, (exp.Or, exp.Not)):
             replacement = exp.Paren(this=replacement)
         eq.replace(replacement)
         changed = True
@@ -139,7 +143,8 @@ def _rewrite_arithmetic(tree: exp.Expression) -> bool:
             if k < 0:
                 new_cmp = _FLIP_COMPARISON[comp_cls]
         elif isinstance(left, exp.Div):
-            if not col_on_left or k == 0:
+            # Skip integer divisors because PostgreSQL truncates integer division.
+            if not col_on_left or k == 0 or k == k.to_integral_value():
                 continue
             new_rhs = rhs_val * k
             if k < 0:
@@ -212,7 +217,12 @@ def _rewrite_subquery_in(tree: exp.Expression, *, negated: bool) -> bool:
             continue
         if len(sub_select.expressions) != 1:
             continue
-        if sub_select.args.get("limit") is not None or sub_select.args.get("offset") is not None:
+        if (
+            sub_select.args.get("limit") is not None
+            or sub_select.args.get("offset") is not None
+            or sub_select.args.get("group") is not None
+            or sub_select.args.get("having") is not None
+        ):
             continue
 
         outer_expr = in_node.this
@@ -236,6 +246,8 @@ def _rewrite_subquery_in(tree: exp.Expression, *, negated: bool) -> bool:
         inner_expr = sub_select.expressions[0]
         if isinstance(inner_expr, exp.Alias):
             inner_expr = inner_expr.this
+        if inner_expr.find(exp.AggFunc) is not None or inner_expr.find(exp.Window) is not None:
+            continue
 
         corr = exp.EQ(this=inner_expr.copy(), expression=outer_expr.copy())
         new_sub = sub_select.copy()
@@ -244,7 +256,10 @@ def _rewrite_subquery_in(tree: exp.Expression, *, negated: bool) -> bool:
 
         old_where = new_sub.args.get("where")
         if isinstance(old_where, exp.Where):
-            new_sub.set("where", exp.Where(this=exp.And(this=old_where.this, expression=corr)))
+            new_sub.set(
+                "where",
+                exp.Where(this=exp.And(this=_paren_if_or(old_where.this), expression=corr)),
+            )
         else:
             new_sub.set("where", exp.Where(this=corr))
 

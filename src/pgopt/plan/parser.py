@@ -1,8 +1,8 @@
-"""Pydantic-backed parser and text formatter for PostgreSQL EXPLAIN (FORMAT JSON)."""
+"""Pydantic-backed parser and node-share helpers for PostgreSQL EXPLAIN (FORMAT JSON)."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pgopt.models import ExecutionPlan, PlanNode
 
@@ -29,32 +29,15 @@ def parse_explain_json(payload: dict[str, Any] | list[dict[str, Any]]) -> Execut
         total_shared_hit_blocks=root.shared_hit_blocks,
         total_shared_read_blocks=root.shared_read_blocks,
         analyzed=analyzed,
-        raw_json=top,
     )
 
 
-def format_plan_tree(plan: ExecutionPlan) -> str:
-    """Format an ExecutionPlan into an indented, readable text tree."""
-    lines: list[str] = []
-
-    def _visit(node: PlanNode, depth: int) -> None:
-        indent = "  " * depth
-        prefix = "-> " if depth > 0 else ""
-        target = f" on {node.relation_name}" if node.relation_name else ""
-        idx = f" using {node.index_name}" if node.index_name else ""
-        timing = (
-            f"actual={node.inclusive_time_ms:.2f}ms (self={node.exclusive_time_ms:.2f}ms), "
-            f"rows={node.total_actual_rows:.0f} vs est={node.plan_rows:.0f}, "
-            f"q_err={node.q_error:.1f}"
-            if plan.analyzed
-            else f"est_rows={node.plan_rows:.0f}"
-        )
-        lines.append(
-            f"{indent}{prefix}{node.node_type}{idx}{target} "
-            f"[cost={node.total_cost:.2f}, {timing}]"
-        )
-        for child in node.children:
-            _visit(child, depth + 1)
-
-    _visit(plan.root, 0)
-    return "\n".join(lines)
+def node_time_share(
+    node: PlanNode, total_ms: float, analyzed: bool
+) -> tuple[float, Literal["high", "medium", "low"]]:
+    """Return (exclusive_pct, heat_tier) for a PlanNode."""
+    share = (node.exclusive_time_ms / total_ms) * 100.0 if analyzed else 0.0
+    tier: Literal["high", "medium", "low"] = (
+        "high" if share >= 40.0 else ("medium" if share >= 15.0 else "low")
+    )
+    return share, tier

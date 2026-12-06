@@ -9,7 +9,6 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
-import numpy as np
 
 from pgopt.models import BenchmarkResult
 
@@ -33,12 +32,12 @@ def _save_grouped_bar_chart(
     title: str,
     xlim_mult: float,
 ) -> Path:
-    y = np.arange(len(labels))
+    y = list(range(len(labels)))
     height = 0.36
     fig_h = max(4.5, 0.55 * len(labels) + 1.5)
     fig, ax = plt.subplots(figsize=(11, fig_h))
-    ax.barh(y + height / 2, before_vals, height, label="Before", color=_BEFORE_COLOR)
-    ax.barh(y - height / 2, after_vals, height, label="After", color=_AFTER_COLOR)
+    ax.barh([i + height / 2 for i in y], before_vals, height, label="Before", color=_BEFORE_COLOR)
+    ax.barh([i - height / 2 for i in y], after_vals, height, label="After", color=_AFTER_COLOR)
     ax.set_xscale("log")
     ax.set_yticks(y, labels)
     ax.invert_yaxis()
@@ -62,7 +61,7 @@ def generate_benchmark_charts(results: list[BenchmarkResult], output_dir: Path) 
 
     output_dir.mkdir(parents=True, exist_ok=True)
     labels = _labels(results)
-    y = np.arange(len(results))
+    y = list(range(len(results)))
     fig_h = max(4.5, 0.55 * len(results) + 1.5)
 
     before_ms = [max(r.before.median_ms, 0.01) for r in results]

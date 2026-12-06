@@ -3,7 +3,7 @@
 import pytest
 import sqlglot
 
-from pgopt.dataset.scenarios import SCENARIOS, get_scenario, list_scenarios
+from pgopt.dataset.scenarios import SCENARIOS, get_scenario
 from pgopt.dataset.seed import PRESETS, SCHEMA_PATH, TABLE_ORDER, _build_models_rows
 
 
@@ -23,7 +23,7 @@ def test_presets_and_model_catalog() -> None:
 
 
 def test_scenarios_complete_and_valid_postgres_sql() -> None:
-    scenarios = list_scenarios()
+    scenarios = SCENARIOS
     assert len(scenarios) == 12
     ids = [s.id for s in scenarios]
     slugs = [s.slug for s in scenarios]

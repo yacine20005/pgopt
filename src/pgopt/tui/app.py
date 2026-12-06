@@ -36,6 +36,7 @@ from pgopt.catalog.inspector import audit_indexes
 from pgopt.dataset.scenarios import SCENARIOS, get_scenario
 from pgopt.db import connect, has_hypopg
 from pgopt.models import AnalysisReport, BenchmarkResult, ExecutionPlan, Finding, PlanNode
+from pgopt.plan.parser import node_time_share
 
 OLED_THEME = Theme(
     name="oled-black",
@@ -523,8 +524,8 @@ class PgOptApp(App[None]):
         self._last_plan_total_ms = total_ms
 
         def _fmt(node: PlanNode) -> str:
-            share = (node.exclusive_time_ms / total_ms) * 100.0 if plan.analyzed else 0.0
-            color = "#f43f5e" if share >= 40.0 else ("#f59e0b" if share >= 15.0 else "#22c55e")
+            share, tier = node_time_share(node, total_ms, plan.analyzed)
+            color = {"high": "#f43f5e", "medium": "#f59e0b", "low": "#22c55e"}[tier]
             filled = max(1, min(6, round(share / 100.0 * 6))) if share > 1.0 else 0
             bar = "█" * filled + "░" * (6 - filled)
             target = (

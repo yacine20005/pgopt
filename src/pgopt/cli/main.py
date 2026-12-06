@@ -31,6 +31,7 @@ from pgopt.dataset.scenarios import get_scenario
 from pgopt.dataset.seed import PRESETS, ScalePreset, seed_database
 from pgopt.db import connect
 from pgopt.models import AnalysisReport, BenchmarkResult, ExecutionPlan, Finding, PlanNode
+from pgopt.plan.parser import node_time_share
 
 app = typer.Typer(
     name="pgopt",
@@ -88,8 +89,8 @@ def _render_plan_tree(plan: ExecutionPlan) -> Tree:
     total_ms = max(plan.execution_time_ms or plan.root.inclusive_time_ms, 0.001)
 
     def _node_label(node: PlanNode) -> str:
-        share = (node.exclusive_time_ms / total_ms) * 100.0 if plan.analyzed else 0.0
-        color = "red" if share >= 40.0 else ("yellow" if share >= 15.0 else "green")
+        share, tier = node_time_share(node, total_ms, plan.analyzed)
+        color = {"high": "red", "medium": "yellow", "low": "green"}[tier]
         target = f" on [bold]{node.relation_name}[/bold]" if node.relation_name else ""
         idx = f" using [cyan]{node.index_name}[/cyan]" if node.index_name else ""
         if plan.analyzed:

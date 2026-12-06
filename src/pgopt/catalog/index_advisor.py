@@ -79,6 +79,7 @@ def _build_ddl(
     table: str,
     columns: tuple[str, ...],
     *,
+    schema: str = "public",
     include_columns: tuple[str, ...] = (),
     access_method: str = "btree",
     where_clause: str | None = None,
@@ -102,13 +103,17 @@ def _build_ddl(
         col_list = ", ".join(f"{col} DESC" if col in desc_set else col for col in columns)
         using_clause = ""
 
+    qualified_table = f"{schema}.{table}" if schema != "public" else table
     inc_clause = f" INCLUDE ({', '.join(include_columns)})" if include_columns else ""
     where_sql = f" WHERE {where_clause}" if where_clause else ""
 
-    ddl = f"CREATE INDEX {idx_name} ON {table}{using_clause} ({col_list}){inc_clause}{where_sql};"
+    ddl = (
+        f"CREATE INDEX {idx_name} ON {qualified_table}{using_clause} "
+        f"({col_list}){inc_clause}{where_sql};"
+    )
     concurrent_ddl = (
         f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {idx_name} "
-        f"ON {table}{using_clause} ({col_list}){inc_clause}{where_sql};"
+        f"ON {qualified_table}{using_clause} ({col_list}){inc_clause}{where_sql};"
     )
     return ddl, concurrent_ddl
 
@@ -132,6 +137,7 @@ def _add_candidate(
     ddl, concurrent_ddl = _build_ddl(
         table_info.name,
         columns,
+        schema=table_info.schema,
         include_columns=include_columns,
         access_method=access_method,
         where_clause=where_clause,
@@ -173,8 +179,11 @@ def recommend_indexes(
             continue
 
         table_preds = preds_by_table.get(table_name, [])
+        and_preds = [p for p in table_preds if not p.in_or]
+        or_preds = [p for p in table_preds if p.in_or]
+
         eq_cols = list(
-            dict.fromkeys(p.column for p in table_preds if p.op in ("eq", "in"))
+            dict.fromkeys(p.column for p in and_preds if p.op in ("eq", "in"))
         )
         # Order equality columns by highest n_distinct first to narrow search space rapidly.
         eq_cols.sort(
@@ -185,7 +194,7 @@ def recommend_indexes(
         range_cols = list(
             dict.fromkeys(
                 p.column
-                for p in table_preds
+                for p in and_preds
                 if p.op in ("range", "like_prefix") and p.column not in eq_cols
             )
         )
@@ -227,7 +236,7 @@ def recommend_indexes(
                 )
 
         # 3. Partial index on rare MCV value of a low-cardinality categorical column
-        for pred in table_preds:
+        for pred in and_preds:
             if pred.op != "eq" or pred.literal_value is None:
                 continue
             stats = table_info.column_stats.get(pred.column)
@@ -282,6 +291,20 @@ def recommend_indexes(
                     rationale=(
                         f"GIN trigram index (pg_trgm) accelerates leading-wildcard pattern "
                         f"matching `{pred.raw_sql}` where standard B-tree cannot help."
+                    ),
+                )
+
+        # 5b. Single-column B-tree indexes for OR predicates (usable via BitmapOr)
+        for pred in or_preds:
+            if pred.op in ("eq", "in", "range", "like_prefix"):
+                _add_candidate(
+                    candidates,
+                    seen_ddls,
+                    table_info,
+                    (pred.column,),
+                    rationale=(
+                        f"Single-column B-tree on OR predicate `{pred.column}` "
+                        f"on '{table_name}' for BitmapOr scan."
                     ),
                 )
 

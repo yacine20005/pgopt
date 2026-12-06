@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -93,7 +92,6 @@ class ExecutionPlan:
     total_shared_hit_blocks: int = 0
     total_shared_read_blocks: int = 0
     analyzed: bool = True
-    raw_json: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +117,6 @@ class ColumnStats:
     n_distinct: float = 0.0
     most_common_vals: tuple[str, ...] = ()
     most_common_freqs: tuple[float, ...] = ()
-    correlation: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,10 +156,6 @@ class TableInfo:
     name: str
     estimated_rows: int
     pages: int
-    relation_size_bytes: int
-    index_size_bytes: int
-    total_size_bytes: int
-    last_analyze: datetime | None = None
     indexes: tuple[IndexInfo, ...] = ()
     foreign_keys: tuple[ForeignKeyInfo, ...] = ()
     column_stats: dict[str, ColumnStats] = field(default_factory=dict)
@@ -211,7 +204,6 @@ class AnalysisReport:
     optimized_sql: str | None
     index_recommendations: list[IndexRecommendation]
     hypopg_used: bool
-    tables_inspected: dict[str, TableInfo] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

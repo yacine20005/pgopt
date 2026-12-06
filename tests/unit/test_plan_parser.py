@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pgopt.models import TableInfo
-from pgopt.plan.parser import format_plan_tree, parse_explain_json
+from pgopt.plan.parser import node_time_share, parse_explain_json
 from pgopt.plan.rules import analyze_plan
 
 
@@ -71,9 +71,9 @@ def test_parse_explain_json_and_exclusive_time() -> None:
     assert scan_node.exclusive_time_ms == pytest.approx(30.0)
     assert scan_node.q_error == pytest.approx(30.0)
 
-    tree_text = format_plan_tree(plan)
-    assert "Sort" in tree_text
-    assert "Seq Scan on vehicles" in tree_text
+    share, tier = node_time_share(scan_node, 40.3, True)
+    assert tier == "high"
+    assert share > 70.0
 
 
 def test_parse_parallel_gather_clamps_exclusive_time() -> None:
@@ -181,8 +181,8 @@ def test_analyze_plan_triggers_all_core_rules() -> None:
     }
     plan = parse_explain_json(payload)
     tables = {
-        "vehicles": TableInfo("public", "vehicles", 200_000, 2000, 0, 0, 0),
-        "maintenance_records": TableInfo("public", "maintenance_records", 600_000, 6000, 0, 0, 0),
+        "vehicles": TableInfo("public", "vehicles", 200_000, 2000),
+        "maintenance_records": TableInfo("public", "maintenance_records", 600_000, 6000),
     }
 
     findings = analyze_plan(plan, tables=tables)

@@ -226,7 +226,7 @@ Pour répondre à ces exigences sans compromettre l'intégrité des données, j'
 
 \subsection{Découpage modulaire et sûreté transactionnelle}
 \begin{itemize}[leftmargin=1.5em]
-  \item \textbf{Modèles (\texttt{models.py})} : utilisation ciblée de \textbf{Pydantic v2} pour \texttt{PlanNode} (mappage direct des clés JSON de PostgreSQL avec alias \texttt{"Node Type"}, \texttt{"Actual Rows"}, etc., réduisant le parseur à 60 lignes) et de \texttt{dataclass(frozen=True, slots=True)} pour les structures immuables de domaine.
+  \item \textbf{Modèles (\texttt{models.py})} : utilisation ciblée de \textbf{Pydantic v2} pour \texttt{PlanNode} (mappage direct des clés JSON de PostgreSQL avec alias \texttt{"Node Type"}, \texttt{"Actual Rows"}, etc., réduisant le parseur à 43 lignes) et de \texttt{dataclass(frozen=True, slots=True)} pour les structures immuables de domaine.
   \item \textbf{Sûreté (\texttt{db.py})} : la fonction \texttt{explain\_query} rejette les lots multi-instructions via \texttt{sqlglot.parse}, ouvre une transaction en lecture seule (\texttt{SET LOCAL TRANSACTION READ ONLY}), impose un délai maximal (\texttt{statement\_timeout = 30000}), puis exécute un \texttt{ROLLBACK} dans le bloc \texttt{finally}. Ce choix assure le même isolement strict que les mécanismes transactionnels étudiés en cours.
   \item \textbf{Orchestration (\texttt{analyzer.py})} : la fonction \texttt{analyze\_query} exécute l'analyse sur la requête originale \emph{et} sur la requête réécrite lorsque une réécriture automatique s'applique, évitant de recommander des index incompatibles avec un prédicat non-SARGable déjà corrigé.
 \end{itemize}
@@ -455,12 +455,12 @@ J'ai utilisé cet assistant pour l'analyse croisée des supports de cours et du 
 \subsection{Principaux prompts et décisions que j'ai validés}
 \begin{enumerate}[leftmargin=1.5em]
   \item \emph{« Analyse le sujet n°9 et les supports de cours BDD afin d'identifier les choix techniques et ponts théoriques pertinents. »} $\rightarrow$ J'ai retenu un moteur 100\,\% déterministe sans appel LLM, avec schéma automobile BCNF et double validation (\texttt{HypoPG} + benchmark MD5).
-  \item \emph{« Utilisons Pydantic pour simplifier et dégraisser le parseur JSON. »} $\rightarrow$ Refactoring de \texttt{PlanNode} réduisant le parseur à 60 lignes.
+  \item \emph{« Utilisons Pydantic pour simplifier et dégraisser le parseur JSON. »} $\rightarrow$ Refactoring de \texttt{PlanNode} réduisant le parseur à 43 lignes.
   \item \emph{« Lance des \texttt{/ponytail-review} pour gagner en simplicité et corriger les défauts avant de poursuivre. »} $\rightarrow$ Suppression de code mort, correction du calcul de rang P95, échappement Rich/PostgreSQL et garde de concurrence dans le TUI.
-  \item \emph{« Améliore l'interface TUI avec un dark mode pitch-black adapté à un écran OLED, avec captures vidéo et PNG pour vérification à distance. »} $\rightarrow$ Refonte \texttt{Textual} thème \texttt{oled-black}, contrôle visuel de chaque capture et validation de 55 tests automatisés.
+  \item \emph{« Améliore l'interface TUI avec un dark mode pitch-black adapté à un écran OLED, avec captures vidéo et PNG pour vérification à distance. »} $\rightarrow$ Refonte \texttt{Textual} thème \texttt{oled-black}, contrôle visuel de chaque capture et validation de 57 tests automatisés.
 \end{enumerate}
 
 \subsection{Vérification et responsabilité}
-J'ai exécuté et vérifié localement chaque module, requête SQL, calcul statistique, capture d'interface et résultat chiffré figurant dans ce rapport sur la base PostgreSQL 16 de test (lint \texttt{ruff} sans erreur, 55 tests unitaires et d'intégration réussis, benchmark \texttt{medium} vérifié avec 12/12 équivalences MD5 exactes). J'assume l'entière responsabilité du contenu produit et je suis en mesure d'en expliquer chaque mécanisme lors de la démonstration et de la soutenance orale.
+J'ai exécuté et vérifié localement chaque module, requête SQL, calcul statistique, capture d'interface et résultat chiffré figurant dans ce rapport sur la base PostgreSQL 16 de test (lint \texttt{ruff} sans erreur, 57 tests unitaires et d'intégration réussis, benchmark \texttt{medium} vérifié avec 12/12 équivalences MD5 exactes). J'assume l'entière responsabilité du contenu produit et je suis en mesure d'en expliquer chaque mécanisme lors de la démonstration et de la soutenance orale.
 
 \end{document}

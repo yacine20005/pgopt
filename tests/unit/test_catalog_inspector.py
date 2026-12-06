@@ -13,9 +13,6 @@ def test_audit_table_indexes_detects_redundant_unused_and_missing_fk() -> None:
             name="vehicles",
             estimated_rows=200_000,
             pages=2_000,
-            relation_size_bytes=16_000_000,
-            index_size_bytes=8_000_000,
-            total_size_bytes=24_000_000,
             indexes=(
                 IndexInfo(
                     name="vehicles_pkey",
@@ -65,9 +62,6 @@ def test_audit_table_indexes_detects_redundant_unused_and_missing_fk() -> None:
             name="customers",
             estimated_rows=80_000,
             pages=800,
-            relation_size_bytes=6_400_000,
-            index_size_bytes=2_000_000,
-            total_size_bytes=8_400_000,
             indexes=(
                 IndexInfo(
                     name="idx_cust_city",

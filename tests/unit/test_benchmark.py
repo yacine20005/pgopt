@@ -81,3 +81,5 @@ def test_filter_drop_ddls_matches_exact_active_index_name() -> None:
     ]
     ddls = _filter_drop_ddls(findings, {"idx_sales_date"})
     assert ddls == ["DROP INDEX CONCURRENTLY IF EXISTS idx_sales_date_extra;"]
+    scoped = _filter_drop_ddls(findings, set(), allowed_indexes={"idx_sales_date_extra"})
+    assert scoped == ["DROP INDEX CONCURRENTLY IF EXISTS idx_sales_date_extra;"]

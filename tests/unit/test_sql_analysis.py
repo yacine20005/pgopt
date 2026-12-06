@@ -115,3 +115,38 @@ def test_validate_single_statement_handles_dollar_quotes_and_rejects_multi() -> 
     )
     with pytest.raises(ValueError, match="single SQL statement"):
         _validate_single_statement("SELECT 1; SELECT 2;")
+
+
+def test_rewriter_edge_cases_or_precedence_not_extract_aggregate_and_int_div() -> None:
+    q_having_or = (
+        "SELECT service_type, COUNT(*) FROM maintenance_records "
+        "WHERE cost_eur < 100 OR cost_eur > 500 GROUP BY service_type "
+        "HAVING service_type = 'timing_belt';"
+    )
+    rw_having, _ = apply_rewrites(q_having_or)
+    assert "(cost_eur < 100 OR cost_eur > 500) AND service_type = 'timing_belt'" in rw_having
+    sqlglot.parse_one(rw_having, read="postgres")
+
+    q_not_in_or = (
+        "SELECT v.id FROM vehicles v WHERE v.id NOT IN "
+        "(SELECT s.vehicle_id FROM sales s WHERE s.status = 'completed' OR s.status = 'pending');"
+    )
+    rw_not_in, _ = apply_rewrites(q_not_in_or)
+    assert "(s.status = 'completed' OR s.status = 'pending') AND s.vehicle_id = v.id" in rw_not_in
+    sqlglot.parse_one(rw_not_in, read="postgres")
+
+    q_agg = "SELECT v.id FROM vehicles v WHERE v.id NOT IN (SELECT MAX(s.vehicle_id) FROM sales s);"
+    rw_agg, recs_agg = apply_rewrites(q_agg)
+    assert not recs_agg and "EXISTS" not in rw_agg
+
+    q_not_extract = "SELECT id FROM sales WHERE NOT EXTRACT(YEAR FROM sale_date) = 2025;"
+    rw_not_extract, _ = apply_rewrites(q_not_extract)
+    assert "NOT (sale_date >= '2025-01-01' AND sale_date < '2026-01-01')" in rw_not_extract
+
+    q_int_div = "SELECT id FROM vehicles WHERE mileage_km / 2 > 1000;"
+    rw_int_div, recs_int_div = apply_rewrites(q_int_div)
+    assert not recs_int_div and rw_int_div == q_int_div.rstrip(";")
+
+    q_dec_div = "SELECT id FROM vehicles WHERE price_eur / 1.2 > 10000;"
+    rw_dec_div, _ = apply_rewrites(q_dec_div)
+    assert "price_eur > 12000" in rw_dec_div

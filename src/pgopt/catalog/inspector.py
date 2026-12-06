@@ -30,42 +30,37 @@ def inspect_tables(
     conn: psycopg.Connection,
     table_names: Iterable[str] | None = None,
     schema: str = "public",
+    schemas: Iterable[str] | None = None,
 ) -> dict[str, TableInfo]:
     """Inspect tables, indexes, foreign keys, and pg_stats metadata from PostgreSQL catalogs."""
+    schema_list = sorted({s.strip() for s in schemas if s.strip()}) if schemas else [schema]
     names = sorted({name.strip() for name in table_names if name.strip()}) if table_names else None
     filter_clause = "AND c.relname = ANY(%s)" if names is not None else ""
-    params: tuple[object, ...] = (schema, names) if names is not None else (schema,)
+    params: tuple[object, ...] = (schema_list, names) if names is not None else (schema_list,)
 
     table_rows: dict[str, dict[str, object]] = {}
     with conn.cursor() as cur:
         cur.execute(
             f"""
             SELECT
+                n.nspname,
                 c.relname,
                 GREATEST(c.reltuples, 0)::bigint AS estimated_rows,
-                c.relpages::bigint AS pages,
-                pg_relation_size(c.oid) AS relation_size_bytes,
-                pg_indexes_size(c.oid) AS index_size_bytes,
-                pg_total_relation_size(c.oid) AS total_size_bytes,
-                st.last_analyze
+                c.relpages::bigint AS pages
             FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace
-            LEFT JOIN pg_stat_user_tables st ON st.relid = c.oid
-            WHERE n.nspname = %s
+            WHERE n.nspname = ANY(%s)
               AND c.relkind IN ('r', 'p')
               {filter_clause}
             ORDER BY c.relname;
             """,
             params,
         )
-        for relname, est_rows, pages, rel_sz, idx_sz, tot_sz, last_analyze in cur.fetchall():
+        for nspname, relname, est_rows, pages in cur.fetchall():
             table_rows[relname] = {
+                "schema": nspname,
                 "estimated_rows": int(est_rows),
                 "pages": int(pages),
-                "relation_size_bytes": int(rel_sz),
-                "index_size_bytes": int(idx_sz),
-                "total_size_bytes": int(tot_sz),
-                "last_analyze": last_analyze,
             }
 
     if not table_rows:
@@ -99,7 +94,7 @@ def inspect_tables(
             CROSS JOIN LATERAL unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
             LEFT JOIN pg_attribute att
                 ON att.attrelid = tbl.oid AND att.attnum = k.attnum AND k.attnum > 0
-            WHERE n.nspname = %s
+            WHERE n.nspname = ANY(%s)
               AND tbl.relname = ANY(%s)
             GROUP BY
                 tbl.relname, idx_cls.relname, idx_cls.oid, am.amname,
@@ -107,7 +102,7 @@ def inspect_tables(
                 ix.indpred, ix.indrelid, ix.indexrelid, sui.idx_scan
             ORDER BY tbl.relname, idx_cls.relname;
             """,
-            (schema, target_names),
+            (schema_list, target_names),
         )
         for (
             tbl_name,
@@ -164,12 +159,12 @@ def inspect_tables(
             JOIN pg_attribute ref_att
                 ON ref_att.attrelid = con.confrelid AND ref_att.attnum = u.ref_attnum
             WHERE con.contype = 'f'
-              AND n.nspname = %s
+              AND n.nspname = ANY(%s)
               AND tbl.relname = ANY(%s)
             GROUP BY con.conname, tbl.relname, ref_tbl.relname
             ORDER BY tbl.relname, con.conname;
             """,
-            (schema, target_names),
+            (schema_list, target_names),
         )
         for conname, tbl_name, ref_tbl, local_cols, ref_cols in cur.fetchall():
             fks_by_table[tbl_name].append(
@@ -192,16 +187,15 @@ def inspect_tables(
                 null_frac,
                 n_distinct,
                 most_common_vals::text::text[],
-                most_common_freqs,
-                correlation
+                most_common_freqs
             FROM pg_stats
-            WHERE schemaname = %s
+            WHERE schemaname = ANY(%s)
               AND tablename = ANY(%s)
             ORDER BY tablename, attname;
             """,
-            (schema, target_names),
+            (schema_list, target_names),
         )
-        for tbl_name, attname, null_frac, n_distinct, mcv_raw, mcf_raw, corr in cur.fetchall():
+        for tbl_name, attname, null_frac, n_distinct, mcv_raw, mcf_raw in cur.fetchall():
             mcv = tuple(str(v) if v is not None else "" for v in mcv_raw) if mcv_raw else ()
             mcf = tuple(float(x) for x in mcf_raw) if mcf_raw else ()
             stats_by_table[tbl_name][attname] = ColumnStats(
@@ -210,20 +204,15 @@ def inspect_tables(
                 n_distinct=float(n_distinct or 0.0),
                 most_common_vals=mcv,
                 most_common_freqs=mcf,
-                correlation=float(corr) if corr is not None else None,
             )
 
     result: dict[str, TableInfo] = {}
     for tbl_name, meta in table_rows.items():
         result[tbl_name] = TableInfo(
-            schema=schema,
+            schema=str(meta["schema"]),
             name=tbl_name,
             estimated_rows=int(meta["estimated_rows"]),
             pages=int(meta["pages"]),
-            relation_size_bytes=int(meta["relation_size_bytes"]),
-            index_size_bytes=int(meta["index_size_bytes"]),
-            total_size_bytes=int(meta["total_size_bytes"]),
-            last_analyze=meta["last_analyze"],  # type: ignore[arg-type]
             indexes=tuple(indexes_by_table.get(tbl_name, ())),
             foreign_keys=tuple(fks_by_table.get(tbl_name, ())),
             column_stats=dict(stats_by_table.get(tbl_name, {})),

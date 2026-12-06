@@ -199,11 +199,6 @@ SCENARIOS: tuple[Scenario, ...] = (
 _SCENARIO_BY_ID: dict[str, Scenario] = {s.id: s for s in SCENARIOS}
 
 
-def list_scenarios() -> list[Scenario]:
-    """Return all built-in benchmark scenarios ordered S01-S12."""
-    return list(SCENARIOS)
-
-
 def get_scenario(scenario_id: str) -> Scenario:
     """Look up a benchmark scenario by ID (case-insensitive, e.g. 'S01' or 's01')."""
     key = scenario_id.strip().upper()

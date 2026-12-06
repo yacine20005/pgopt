@@ -50,14 +50,18 @@ def analyze_query(
         raw_plan = explain_query(active_conn, sql, analyze=analyze_runtime)
         plan = parse_explain_json(raw_plan)
 
-        ast_tables = {
-            t.name for t in sqlglot.parse_one(sql, read="postgres").find_all(exp.Table) if t.name
-        }
+        ast_table_nodes = [
+            t for t in sqlglot.parse_one(sql, read="postgres").find_all(exp.Table) if t.name
+        ]
+        ast_tables = {t.name for t in ast_table_nodes}
+        target_schemas = {t.db for t in ast_table_nodes if t.db} | {"public"}
         referenced_tables = ast_tables | {
             node.relation_name for node in plan.root.walk() if node.relation_name
         }
         tables = (
-            inspect_tables(active_conn, table_names=referenced_tables) if referenced_tables else {}
+            inspect_tables(active_conn, table_names=referenced_tables, schemas=target_schemas)
+            if referenced_tables
+            else {}
         )
 
         findings = analyze_plan(plan, tables=tables)
@@ -86,7 +90,6 @@ def analyze_query(
             optimized_sql=optimized_sql,
             index_recommendations=index_recs,
             hypopg_used=hypopg_used,
-            tables_inspected=tables,
         )
     finally:
         if own_conn:

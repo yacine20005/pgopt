@@ -14,9 +14,6 @@ def test_index_advisor_orders_eq_by_cardinality_and_builds_partial_and_covering(
             name="vehicles",
             estimated_rows=200_000,
             pages=2_500,
-            relation_size_bytes=20_000_000,
-            index_size_bytes=0,
-            total_size_bytes=20_000_000,
             indexes=(
                 IndexInfo(
                     name="vehicles_pkey",
@@ -59,9 +56,6 @@ def test_index_advisor_different_partial_predicate_is_not_blocked() -> None:
             name="vehicles",
             estimated_rows=200_000,
             pages=2_500,
-            relation_size_bytes=20_000_000,
-            index_size_bytes=0,
-            total_size_bytes=20_000_000,
             indexes=(
                 IndexInfo(
                     name="idx_veh_reserved_part",
@@ -94,18 +88,12 @@ def test_index_advisor_skips_existing_indexes_and_tiny_tables() -> None:
             name="models",
             estimated_rows=150,
             pages=2,
-            relation_size_bytes=16384,
-            index_size_bytes=0,
-            total_size_bytes=16384,
         ),
         "vehicles": TableInfo(
             schema="public",
             name="vehicles",
             estimated_rows=200_000,
             pages=2_500,
-            relation_size_bytes=20_000_000,
-            index_size_bytes=0,
-            total_size_bytes=20_000_000,
             indexes=(
                 IndexInfo(
                     name="idx_vehicles_mileage",
@@ -130,9 +118,6 @@ def test_index_advisor_proposes_gin_trgm_for_leading_ilike() -> None:
             name="maintenance_records",
             estimated_rows=600_000,
             pages=6_000,
-            relation_size_bytes=50_000_000,
-            index_size_bytes=0,
-            total_size_bytes=50_000_000,
         )
     }
     sql = "SELECT id, notes FROM maintenance_records WHERE notes ILIKE '%brake%';"
@@ -140,3 +125,31 @@ def test_index_advisor_proposes_gin_trgm_for_leading_ilike() -> None:
     assert len(recs) == 1
     assert recs[0].access_method == "gin"
     assert "gin_trgm_ops" in recs[0].ddl
+
+
+def test_index_advisor_handles_or_predicates_and_non_public_schema() -> None:
+    tables = {
+        "events": TableInfo(
+            schema="analytics",
+            name="events",
+            estimated_rows=200_000,
+            pages=2_500,
+            column_stats={
+                "status": ColumnStats(
+                    name="status",
+                    n_distinct=4.0,
+                    most_common_vals=("ok", "rare"),
+                    most_common_freqs=(0.98, 0.02),
+                ),
+                "latency_ms": ColumnStats(name="latency_ms", n_distinct=5000.0),
+            },
+        )
+    }
+    sql = "SELECT id FROM analytics.events WHERE status = 'rare' OR latency_ms > 500;"
+    recs = recommend_indexes(extract_query_structure(sql, tables), tables)
+    cols = [r.columns for r in recs]
+    assert ("status",) in cols
+    assert ("latency_ms",) in cols
+    assert ("status", "latency_ms") not in cols
+    assert all(r.where_clause is None for r in recs)
+    assert all("ON analytics.events" in r.ddl for r in recs)

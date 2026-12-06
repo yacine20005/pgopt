@@ -238,8 +238,11 @@ def benchmark_query(
             with admin_conn.cursor() as cur:
                 for seq, rec in enumerate(chosen_indexes, start=1):
                     t_name, t_ddl = _make_temp_index_ddl(rec.ddl, seq)
-                    cur.execute(t_ddl)
                     temp_names.append(t_name)
+                    cur.execute(
+                        pg_sql.SQL("DROP INDEX IF EXISTS {};").format(pg_sql.Identifier(t_name))
+                    )
+                    cur.execute(t_ddl)
                     applied_actions.append(rec.ddl)
 
                 analyze_targets = sorted(set(seen_tables) | set(stale_tables))
@@ -275,13 +278,19 @@ def benchmark_query(
     )
 
 
-def _filter_drop_ddls(findings: list[Finding], active_indexes: set[str]) -> list[str]:
+def _filter_drop_ddls(
+    findings: list[Finding],
+    active_indexes: set[str],
+    allowed_indexes: set[str] | None = None,
+) -> list[str]:
     """Return DROP DDLs for redundant/unused indexes while protecting active plan indexes."""
     ddls: list[str] = []
     for f in findings:
         if f.rule_id not in ("REDUNDANT_INDEX", "UNUSED_INDEX") or not f.suggestion:
             continue
         target_name = f.suggestion.split()[-1].rstrip(";")
+        if allowed_indexes is not None and target_name not in allowed_indexes:
+            continue
         if target_name not in active_indexes:
             ddls.append(f.suggestion)
     return ddls
@@ -305,8 +314,15 @@ def _benchmark_index_audit_scenario(
         ro_conn.commit()
         findings = audit_indexes(ro_conn)
 
+    owned_indexes = {
+        name
+        for stmt in scenario.setup_sql
+        for name in re.findall(
+            r"CREATE\s+INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z0-9_]+)", stmt, re.IGNORECASE
+        )
+    }
     active_indexes = {n.index_name for n in before_plan.root.walk() if n.index_name}
-    drop_ddls = _filter_drop_ddls(findings, active_indexes)
+    drop_ddls = _filter_drop_ddls(findings, active_indexes, allowed_indexes=owned_indexes)
     with connect(dsn, autocommit=True) as admin_conn, admin_conn.cursor() as cur:
         for ddl in drop_ddls:
             # Drop synchronously without CONCURRENTLY inside controlled benchmark cleanup.

@@ -23,6 +23,7 @@ class PredicateInfo:
     op: PredicateOp
     literal_value: str | None = None
     raw_sql: str = ""
+    in_or: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,17 +118,19 @@ def _classify_predicate(
     tables_meta: dict[str, TableInfo] | None,
     predicates: list[PredicateInfo],
     join_keys: list[JoinKeyInfo],
+    *,
+    in_or: bool = False,
 ) -> None:
     """Classify a single boolean predicate node into PredicateInfo or JoinKeyInfo."""
     if isinstance(node, exp.Paren):
         for inner in _split_and(node.this):
-            _classify_predicate(inner, alias_map, tables_meta, predicates, join_keys)
+            _classify_predicate(inner, alias_map, tables_meta, predicates, join_keys, in_or=in_or)
         return
 
     if isinstance(node, exp.Or):
         for branch in (node.left, node.right):
             for inner in _split_and(branch):
-                _classify_predicate(inner, alias_map, tables_meta, predicates, join_keys)
+                _classify_predicate(inner, alias_map, tables_meta, predicates, join_keys, in_or=True)
         return
 
     if isinstance(node, exp.EQ):
@@ -140,13 +143,13 @@ def _classify_predicate(
         if isinstance(left, exp.Column) and not isinstance(right, exp.Subquery):
             tbl, col = _resolve_column(left, alias_map, tables_meta)
             predicates.append(
-                PredicateInfo(tbl, col, "eq", _literal_as_str(right), node.sql("postgres"))
+                PredicateInfo(tbl, col, "eq", _literal_as_str(right), node.sql("postgres"), in_or)
             )
             return
         if isinstance(right, exp.Column) and not isinstance(left, exp.Subquery):
             tbl, col = _resolve_column(right, alias_map, tables_meta)
             predicates.append(
-                PredicateInfo(tbl, col, "eq", _literal_as_str(left), node.sql("postgres"))
+                PredicateInfo(tbl, col, "eq", _literal_as_str(left), node.sql("postgres"), in_or)
             )
             return
 
@@ -155,25 +158,25 @@ def _classify_predicate(
         if isinstance(left, exp.Column) and _literal_as_str(right) is not None:
             tbl, col = _resolve_column(left, alias_map, tables_meta)
             predicates.append(
-                PredicateInfo(tbl, col, "range", _literal_as_str(right), node.sql("postgres"))
+                PredicateInfo(tbl, col, "range", _literal_as_str(right), node.sql("postgres"), in_or)
             )
             return
         if isinstance(right, exp.Column) and _literal_as_str(left) is not None:
             tbl, col = _resolve_column(right, alias_map, tables_meta)
             predicates.append(
-                PredicateInfo(tbl, col, "range", _literal_as_str(left), node.sql("postgres"))
+                PredicateInfo(tbl, col, "range", _literal_as_str(left), node.sql("postgres"), in_or)
             )
             return
 
     if isinstance(node, exp.Between) and isinstance(node.this, exp.Column):
         tbl, col = _resolve_column(node.this, alias_map, tables_meta)
-        predicates.append(PredicateInfo(tbl, col, "range", None, node.sql("postgres")))
+        predicates.append(PredicateInfo(tbl, col, "range", None, node.sql("postgres"), in_or))
         return
 
     if isinstance(node, exp.In) and isinstance(node.this, exp.Column):
         if node.args.get("query") is None and node.expressions:
             tbl, col = _resolve_column(node.this, alias_map, tables_meta)
-            predicates.append(PredicateInfo(tbl, col, "in", None, node.sql("postgres")))
+            predicates.append(PredicateInfo(tbl, col, "in", None, node.sql("postgres"), in_or))
         return
 
     if isinstance(node, (exp.Like, exp.ILike)) and isinstance(node.this, exp.Column):
@@ -182,13 +185,13 @@ def _classify_predicate(
         op: PredicateOp = (
             "like_leading" if pat is not None and pat.startswith(("%", "_")) else "like_prefix"
         )
-        predicates.append(PredicateInfo(tbl, col, op, pat, node.sql("postgres")))
+        predicates.append(PredicateInfo(tbl, col, op, pat, node.sql("postgres"), in_or))
         return
 
     if isinstance(node, exp.Is) and isinstance(node.this, exp.Column):
         if isinstance(node.expression, exp.Null):
             tbl, col = _resolve_column(node.this, alias_map, tables_meta)
-            predicates.append(PredicateInfo(tbl, col, "is_null", None, node.sql("postgres")))
+            predicates.append(PredicateInfo(tbl, col, "is_null", None, node.sql("postgres"), in_or))
         return
 
     # Fallback: wrapped column inside EXTRACT / arithmetic / SQL function
@@ -197,7 +200,7 @@ def _classify_predicate(
             if not isinstance(side, exp.Column):
                 for col_node in _extract_wrapped_columns(side):
                     tbl, col = _resolve_column(col_node, alias_map, tables_meta)
-                    predicates.append(PredicateInfo(tbl, col, "func", None, node.sql("postgres")))
+                    predicates.append(PredicateInfo(tbl, col, "func", None, node.sql("postgres"), in_or))
 
 
 def extract_query_structure(

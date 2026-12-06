@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pytest
 
 from pgopt.dataset.scenarios import SCENARIOS
@@ -10,9 +12,12 @@ from pgopt.db import connect
 
 
 @pytest.fixture(scope="module")
-def seeded_small_db() -> SeedStats:
-    """Seed the small preset once for integration tests in this module."""
-    return seed_database(scale="small")
+def seeded_small_db() -> Iterator[SeedStats]:
+    """Seed the small preset once for this module, then restore medium."""
+    try:
+        yield seed_database(scale="small")
+    finally:
+        seed_database(scale="medium")
 
 
 def test_seed_small_counts_and_skew(seeded_small_db: SeedStats) -> None:
