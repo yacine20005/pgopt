@@ -442,30 +442,4 @@
   \end{columns}
 \end{frame}
 
-% ============================================================================
-% SLIDE 14 : ANNEXE Q&A
-% ============================================================================
-\begin{frame}{Questions du jury — Points techniques clés}
-  \begin{columns}[T,totalwidth=\linewidth]
-    \begin{column}{0.48\linewidth}
-      \begin{block}{Pourquoi \texttt{NOT IN} $\rightarrow$ \texttt{NOT EXISTS} ?}
-        \footnotesize En logique trivaluée SQL, un \texttt{NULL} dans la sous-requête rend \texttt{NOT IN} vide pour toute la requête. \texttt{pgopt} vérifie \texttt{pg\_attribute.attnotnull} des deux côtés (\texttt{sales.vehicle\_id}, \texttt{vehicles.id}) : sinon, la réécriture passe en conseil non automatique.
-      \end{block}
-      \vspace{0.1cm}
-      \begin{block}{Comment éviter les blocages en production ?}
-        \footnotesize Les index utilisent \texttt{CREATE INDEX CONCURRENTLY} (sans verrou bloquant les écritures) et l'analyse tourne sous \texttt{READ ONLY} + \texttt{ROLLBACK}.
-      \end{block}
-    \end{column}
-    \begin{column}{0.49\linewidth}
-      \begin{block}{Pourquoi \texttt{status} $\rightarrow$ \texttt{listed\_at} $\rightarrow$ \texttt{price\_eur} ?}
-        \footnotesize L'égalité (\texttt{status = 'available'}) partitionne d'abord l'arbre ; placer le tri (\texttt{listed\_at DESC}) avec \texttt{LIMIT 20} arrête l'\emph{Index Scan} au 20\textsuperscript{e} tuple valide sans \emph{Sort}.
-      \end{block}
-      \vspace{0.1cm}
-      \begin{block}{Comment garantir l'équivalence ?}
-        \footnotesize Empreinte MD5 sur l'ensemble des tuples retournés (ordonné si \texttt{ORDER BY ... LIMIT}, multiset sinon) : \textbf{12/12 scénarios exacts}.
-      \end{block}
-    \end{column}
-  \end{columns}
-\end{frame}
-
 \end{document}

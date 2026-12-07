@@ -59,7 +59,7 @@ Ce document répond aux consignes obligatoires du sujet (*Projets en bases de do
    - Validation complète via tests CLI/TUI asynchrones, `ruff check` et génération des captures (`docs/media/`) et vidéo de démonstration.
 9. *Exécution Phase 6 (Livrables académiques en français & audit multi-critères)* :
    - Rédaction de `docs/architecture.md` (architecture en couches Mermaid, MCD/MLD BCNF 7 tables, preuve de normalisation et ponts avec les cours de Master 1 BDD).
-   - Rédaction et compilation locale via `tectonic` de `report/rapport.tex` (couvrant les 8 livrables exigés + annexe IA obligatoire) et `report/presentation.tex` (14 diapositives Beamer 16:9 orientées soutenance).
+   - Rédaction et compilation locale via `tectonic` de `report/rapport.tex` (couvrant les 8 livrables exigés + annexe IA obligatoire) et `report/presentation.tex` (13 diapositives Beamer 16:9 orientées soutenance).
    - Passe d'amélioration technique suite à une revue multi-critères (sûreté `NOT NULL` sur `NOT IN -> NOT EXISTS`, détection `INVALID_INDEX`/`indoption`/`opclass_oids`, index partiels couvrants sur `S03`, `HypoPG` combiné multi-tables sur `S05`, normalisation du temps horloge sous `Gather`, suppression de `pg_stat_statements` inutilisé dans Docker, gestion propre de `sqlglot.errors.ParseError`), portant la suite à **63 tests** validés (`pytest` + `ruff`) et régénération complète du benchmark et des captures.
    - Contrôle visuel page par page des PDF générés (`report/rapport.pdf`, `report/presentation.pdf`) afin d'éliminer tout chevauchement ou débordement avant rendu final.
 
