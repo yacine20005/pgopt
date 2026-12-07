@@ -19,82 +19,15 @@ from pgopt.models import (
 
 _PG_RESERVED_WORDS = frozenset(
     {
-        "all",
-        "analyse",
-        "analyze",
-        "and",
-        "any",
-        "array",
-        "as",
-        "asc",
-        "asymmetric",
-        "both",
-        "case",
-        "cast",
-        "check",
-        "collate",
-        "column",
-        "constraint",
-        "create",
-        "current_catalog",
-        "current_date",
-        "current_role",
-        "current_time",
-        "current_timestamp",
-        "current_user",
-        "default",
-        "deferrable",
-        "desc",
-        "distinct",
-        "do",
-        "else",
-        "end",
-        "except",
-        "false",
-        "fetch",
-        "for",
-        "foreign",
-        "from",
-        "grant",
-        "group",
-        "having",
-        "in",
-        "initially",
-        "intersect",
-        "into",
-        "leading",
-        "limit",
-        "localtime",
-        "localtimestamp",
-        "not",
-        "null",
-        "offset",
-        "on",
-        "only",
-        "or",
-        "order",
-        "placing",
-        "primary",
-        "references",
-        "returning",
-        "select",
-        "session_user",
-        "some",
-        "symmetric",
-        "table",
-        "then",
-        "to",
-        "trailing",
-        "true",
-        "union",
-        "unique",
-        "user",
-        "using",
-        "variadic",
-        "when",
-        "where",
-        "window",
-        "with",
+        "all", "analyse", "analyze", "and", "any", "array", "as", "asc", "asymmetric", "both",
+        "case", "cast", "check", "collate", "column", "constraint", "create", "current_catalog",
+        "current_date", "current_role", "current_time", "current_timestamp", "current_user",
+        "default", "deferrable", "desc", "distinct", "do", "else", "end", "except", "false",
+        "fetch", "for", "foreign", "from", "grant", "group", "having", "in", "initially",
+        "intersect", "into", "leading", "limit", "localtime", "localtimestamp", "not", "null",
+        "offset", "on", "only", "or", "order", "placing", "primary", "references", "returning",
+        "select", "session_user", "some", "symmetric", "table", "then", "to", "trailing", "true",
+        "union", "unique", "user", "using", "variadic", "when", "where", "window", "with",
     }
 )
 
@@ -115,18 +48,13 @@ def _format_bytes(num_bytes: int) -> str:
     return f"{num_bytes} B"
 
 
-def inspect_tables(
+def _fetch_tables(
     conn: psycopg.Connection,
-    table_names: Iterable[str] | None = None,
-    schema: str = "public",
-    schemas: Iterable[str] | None = None,
-) -> dict[str, TableInfo]:
-    """Inspect tables, indexes, foreign keys, and pg_stats metadata from PostgreSQL catalogs."""
-    schema_list = sorted({s.strip() for s in schemas if s.strip()}) if schemas else [schema]
-    names = sorted({name.strip() for name in table_names if name.strip()}) if table_names else None
+    schema_list: list[str],
+    names: list[str] | None,
+) -> dict[str, dict[str, object]]:
     filter_clause = "AND c.relname = ANY(%s)" if names is not None else ""
     params: tuple[object, ...] = (schema_list, names) if names is not None else (schema_list,)
-
     table_rows: dict[str, dict[str, object]] = {}
     with conn.cursor() as cur:
         cur.execute(
@@ -153,12 +81,14 @@ def inspect_tables(
                 "pages": int(pages),
                 "is_partitioned": bool(is_partitioned),
             }
+    return table_rows
 
-    if not table_rows:
-        return {}
 
-    target_names = sorted(table_rows.keys())
-
+def _fetch_indexes(
+    conn: psycopg.Connection,
+    schema_list: list[str],
+    target_names: list[str],
+) -> dict[str, list[IndexInfo]]:
     indexes_by_table: dict[str, list[IndexInfo]] = defaultdict(list)
     with conn.cursor() as cur:
         cur.execute(
@@ -215,15 +145,13 @@ def inspect_tables(
             all_cols,
         ) in cur.fetchall():
             cols = list(all_cols or ())
-            key_cols = tuple(cols[: int(nkeyatts)])
-            inc_cols = tuple(cols[int(nkeyatts) :])
             indexes_by_table[tbl_name].append(
                 IndexInfo(
                     name=idx_name,
                     table_name=tbl_name,
                     access_method=am_name,
-                    key_columns=key_cols,
-                    include_columns=inc_cols,
+                    key_columns=tuple(cols[: int(nkeyatts)]),
+                    include_columns=tuple(cols[int(nkeyatts) :]),
                     is_unique=bool(is_unique),
                     is_primary=bool(is_primary),
                     is_valid=bool(is_valid),
@@ -235,7 +163,14 @@ def inspect_tables(
                     opclass_oids=tuple(int(x) for x in (opclass_oids or ())),
                 )
             )
+    return indexes_by_table
 
+
+def _fetch_foreign_keys(
+    conn: psycopg.Connection,
+    schema_list: list[str],
+    target_names: list[str],
+) -> dict[str, list[ForeignKeyInfo]]:
     fks_by_table: dict[str, list[ForeignKeyInfo]] = defaultdict(list)
     with conn.cursor() as cur:
         cur.execute(
@@ -274,7 +209,14 @@ def inspect_tables(
                     referenced_columns=tuple(ref_cols),
                 )
             )
+    return fks_by_table
 
+
+def _fetch_column_stats_and_not_null(
+    conn: psycopg.Connection,
+    schema_list: list[str],
+    target_names: list[str],
+) -> tuple[dict[str, dict[str, ColumnStats]], dict[str, set[str]]]:
     stats_by_table: dict[str, dict[str, ColumnStats]] = defaultdict(dict)
     with conn.cursor() as cur:
         cur.execute(
@@ -324,9 +266,32 @@ def inspect_tables(
         for tbl_name, attname in cur.fetchall():
             not_null_by_table[tbl_name].add(attname)
 
-    result: dict[str, TableInfo] = {}
-    for tbl_name, meta in table_rows.items():
-        result[tbl_name] = TableInfo(
+    return stats_by_table, not_null_by_table
+
+
+def inspect_tables(
+    conn: psycopg.Connection,
+    table_names: Iterable[str] | None = None,
+    schema: str = "public",
+    schemas: Iterable[str] | None = None,
+) -> dict[str, TableInfo]:
+    """Inspect tables, indexes, foreign keys, and pg_stats metadata from PostgreSQL catalogs."""
+    schema_list = sorted({s.strip() for s in schemas if s.strip()}) if schemas else [schema]
+    names = sorted({name.strip() for name in table_names if name.strip()}) if table_names else None
+
+    table_rows = _fetch_tables(conn, schema_list, names)
+    if not table_rows:
+        return {}
+
+    target_names = sorted(table_rows)
+    indexes_by_table = _fetch_indexes(conn, schema_list, target_names)
+    fks_by_table = _fetch_foreign_keys(conn, schema_list, target_names)
+    stats_by_table, not_null_by_table = _fetch_column_stats_and_not_null(
+        conn, schema_list, target_names
+    )
+
+    return {
+        tbl_name: TableInfo(
             schema=str(meta["schema"]),
             name=tbl_name,
             estimated_rows=int(meta["estimated_rows"]),
@@ -337,7 +302,8 @@ def inspect_tables(
             not_null_columns=frozenset(not_null_by_table.get(tbl_name, ())),
             is_partitioned=bool(meta["is_partitioned"]),
         )
-    return result
+        for tbl_name, meta in table_rows.items()
+    }
 
 
 def _is_covered_by(candidate: IndexInfo, other: IndexInfo) -> bool:

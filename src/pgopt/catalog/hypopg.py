@@ -13,6 +13,37 @@ from pgopt.plan.parser import parse_explain_json
 HYPOPG_SUPPORTED_METHODS = frozenset({"btree", "hash", "brin"})
 
 
+def _reset_hypopg(conn: psycopg.Connection) -> None:
+    """Clear all hypothetical indexes in the current session."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT hypopg_reset();")
+        conn.commit()
+    except psycopg.Error:
+        conn.rollback()
+
+
+def _candidate_sort_key(
+    rec: IndexRecommendation,
+    size_by_ddl: dict[str, int] | None,
+    *,
+    prefer_partial: bool,
+) -> tuple[int, float, int | float, int | float, int]:
+    """Rank candidates by cost drop, preferring compact partial/covering indexes on ties."""
+    size = size_by_ddl.get(rec.ddl, float("inf")) if size_by_ddl else float("inf")
+    if prefer_partial:
+        return (
+            0 if rec.where_clause else 1,
+            -(rec.cost_reduction_pct or 0.0),
+            size,
+            0 if rec.include_columns else 1,
+            len(rec.columns),
+        )
+    fallback_size = size if size_by_ddl else len(rec.columns)
+    strategy_rank = 0 if rec.where_clause else (1 if rec.include_columns else 2)
+    return (0, -(rec.cost_reduction_pct or 0.0), strategy_rank, fallback_size, len(rec.columns))
+
+
 def _select_top_per_table(
     validated: list[IndexRecommendation],
     non_hypopg: list[IndexRecommendation],
@@ -31,23 +62,8 @@ def _select_top_per_table(
         near_best = [r for r in table_recs if best_red - (r.cost_reduction_pct or 0.0) <= 1.0]
         rest = [r for r in table_recs if best_red - (r.cost_reduction_pct or 0.0) > 1.0]
 
-        near_best.sort(
-            key=lambda r: (
-                0 if r.where_clause else 1,
-                -(r.cost_reduction_pct or 0.0),
-                size_by_ddl.get(r.ddl, 1 << 60) if size_by_ddl else (1 << 60),
-                0 if r.include_columns else 1,
-                len(r.columns),
-            )
-        )
-        rest.sort(
-            key=lambda r: (
-                -(r.cost_reduction_pct or 0.0),
-                0 if r.where_clause else (1 if r.include_columns else 2),
-                size_by_ddl.get(r.ddl, 1 << 60) if size_by_ddl else len(r.columns),
-                len(r.columns),
-            )
-        )
+        near_best.sort(key=lambda r: _candidate_sort_key(r, size_by_ddl, prefer_partial=True))
+        rest.sort(key=lambda r: _candidate_sort_key(r, size_by_ddl, prefer_partial=False))
         recs = near_best + rest
         best = recs[0]
         selected.append(best)
@@ -113,12 +129,7 @@ def _validate_combined_multi_table(
         conn.rollback()
         return selected
     finally:
-        try:
-            with conn.cursor() as cur:
-                cur.execute("SELECT hypopg_reset();")
-            conn.commit()
-        except psycopg.Error:
-            conn.rollback()
+        _reset_hypopg(conn)
 
 
 def validate_candidates_with_hypopg(

@@ -103,6 +103,36 @@ def _rewrite_extract_year(tree: exp.Expression) -> bool:
     return changed
 
 
+def _solve_linear_rhs(
+    op: exp.Expression,
+    k: Decimal,
+    rhs_val: Decimal,
+    *,
+    col_on_left: bool,
+    comp_cls: type[exp.Binary],
+) -> tuple[Decimal, type[exp.Binary]] | None:
+    """Solve simple linear `col <op> k <cmp> rhs_val` (or `k <op> col`) for the isolated constant."""
+    if isinstance(op, exp.Mul):
+        if k == 0:
+            return None
+        new_rhs = rhs_val / k
+        if new_rhs * k != rhs_val:
+            return None
+        return new_rhs, (_FLIP_COMPARISON[comp_cls] if k < 0 else comp_cls)
+    if isinstance(op, exp.Div):
+        # Skip integer divisors because PostgreSQL truncates integer division.
+        if not col_on_left or k == 0 or k == k.to_integral_value():
+            return None
+        return rhs_val * k, (_FLIP_COMPARISON[comp_cls] if k < 0 else comp_cls)
+    if isinstance(op, exp.Add):
+        return rhs_val - k, comp_cls
+    if isinstance(op, exp.Sub):
+        if col_on_left:
+            return rhs_val + k, comp_cls
+        return k - rhs_val, _FLIP_COMPARISON[comp_cls]
+    return None
+
+
 def _rewrite_arithmetic(tree: exp.Expression) -> bool:
     """Isolate bare columns in simple linear arithmetic comparisons (col * k > c)."""
     changed = False
@@ -138,36 +168,11 @@ def _rewrite_arithmetic(tree: exp.Expression) -> bool:
         if col is None or k is None:
             continue
 
-        new_rhs: Decimal | None = None
-        new_cmp = comp_cls
-
-        if isinstance(left, exp.Mul):
-            if k == 0:
-                continue
-            new_rhs = rhs_val / k
-            if new_rhs * k != rhs_val:
-                continue
-            if k < 0:
-                new_cmp = _FLIP_COMPARISON[comp_cls]
-        elif isinstance(left, exp.Div):
-            # Skip integer divisors because PostgreSQL truncates integer division.
-            if not col_on_left or k == 0 or k == k.to_integral_value():
-                continue
-            new_rhs = rhs_val * k
-            if k < 0:
-                new_cmp = _FLIP_COMPARISON[comp_cls]
-        elif isinstance(left, exp.Add):
-            new_rhs = rhs_val - k
-        elif isinstance(left, exp.Sub):
-            if col_on_left:
-                new_rhs = rhs_val + k
-            else:
-                new_rhs = k - rhs_val
-                new_cmp = _FLIP_COMPARISON[comp_cls]
-
-        if new_rhs is None:
+        solved = _solve_linear_rhs(left, k, rhs_val, col_on_left=col_on_left, comp_cls=comp_cls)
+        if solved is None:
             continue
 
+        new_rhs, new_cmp = solved
         node.replace(new_cmp(this=col.copy(), expression=_decimal_literal(new_rhs)))
         changed = True
     return changed
@@ -247,6 +252,35 @@ def _in_positive_where_context(node: exp.Expression) -> bool:
     return False
 
 
+def _resolve_outer_column(
+    outer_expr: exp.Expression,
+    outer_select: exp.Select | None,
+    sub_select: exp.Select,
+) -> exp.Expression | None:
+    """Qualify an unambiguous outer column and guard against inner-table alias collisions."""
+    if isinstance(outer_expr, exp.Column) and not outer_expr.table:
+        from_node = outer_select.args.get("from_") if outer_select else None
+        joins = outer_select.args.get("joins") if outer_select else None
+        if (
+            isinstance(from_node, exp.From)
+            and isinstance(from_node.this, exp.Table)
+            and not joins
+        ):
+            outer_expr = exp.Column(
+                this=outer_expr.this.copy(),
+                table=exp.to_identifier(from_node.this.alias_or_name),
+            )
+        else:
+            # Skip unqualified outer column in multi-table queries to avoid misbinding.
+            return None
+
+    if isinstance(outer_expr, exp.Column) and outer_expr.table:
+        inner_aliases = {t.alias_or_name for t in sub_select.find_all(exp.Table) if t.name}
+        if outer_expr.table in inner_aliases:
+            return None
+    return outer_expr
+
+
 def _rewrite_subquery_in(
     tree: exp.Expression,
     *,
@@ -290,27 +324,9 @@ def _rewrite_subquery_in(
             continue
 
         outer_select = node.find_ancestor(exp.Select)
-        outer_expr = in_node.this
-        if isinstance(outer_expr, exp.Column) and not outer_expr.table:
-            from_node = outer_select.args.get("from_") if outer_select else None
-            joins = outer_select.args.get("joins") if outer_select else None
-            if (
-                isinstance(from_node, exp.From)
-                and isinstance(from_node.this, exp.Table)
-                and not joins
-            ):
-                outer_expr = exp.Column(
-                    this=outer_expr.this.copy(),
-                    table=exp.to_identifier(from_node.this.alias_or_name),
-                )
-            else:
-                # Skip unqualified outer column in multi-table queries to avoid misbinding.
-                continue
-
-        if isinstance(outer_expr, exp.Column) and outer_expr.table:
-            inner_aliases = {t.alias_or_name for t in sub_select.find_all(exp.Table) if t.name}
-            if outer_expr.table in inner_aliases:
-                continue
+        outer_expr = _resolve_outer_column(in_node.this, outer_select, sub_select)
+        if outer_expr is None:
+            continue
 
         inner_expr = sub_select.expressions[0]
         if isinstance(inner_expr, exp.Alias):

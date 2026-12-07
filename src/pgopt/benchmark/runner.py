@@ -54,7 +54,12 @@ def _has_top_level_order(sql: str) -> bool:
     return isinstance(tree, exp.Query) and tree.args.get("order") is not None
 
 
-_has_ordered_limit = _has_top_level_order
+_PG_IDENT_PATTERN = r'(?:"((?:[^"]|"")+)"|([a-zA-Z0-9_]+))'
+
+
+def _unquote_ident(quoted: str | None, plain: str | None) -> str:
+    """Return the unescaped identifier from either a quoted or unquoted regex capture."""
+    return quoted.replace('""', '"') if quoted is not None else (plain or "")
 
 
 def _result_fingerprint(conn: psycopg.Connection, sql: str, *, ordered: bool) -> tuple[int, str]:
@@ -138,15 +143,11 @@ def _pg_ident(schema: str, name: str) -> pg_sql.Composable:
 
 def _make_temp_index_ddl(ddl: str, seq: int) -> tuple[str, str]:
     """Rewrite CREATE INDEX <name> to a unique temporary pgopt_bench_<seq>_<name>."""
-    match = re.match(
-        r'^\s*CREATE\s+INDEX\s+(?:"((?:[^"]|"")+)"|([a-zA-Z0-9_]+))\s+ON\s+(.+)$',
-        ddl,
-        re.IGNORECASE,
-    )
+    match = re.match(rf"^\s*CREATE\s+INDEX\s+{_PG_IDENT_PATTERN}\s+ON\s+(.+)$", ddl, re.IGNORECASE)
     if not match:
         raise ValueError(f"Unsupported CREATE INDEX DDL: {ddl}")
     quoted_name, unquoted_name, rest = match.groups()
-    raw_name = quoted_name.replace('""', '"') if quoted_name is not None else unquoted_name
+    raw_name = _unquote_ident(quoted_name, unquoted_name)
     safe_suffix = re.sub(r"[^a-zA-Z0-9_]+", "_", raw_name).strip("_").lower() or "idx"
     temp_name = f"pgopt_bench_{seq}_{safe_suffix}"[:63]
     return temp_name, f"CREATE INDEX {temp_name} ON {rest}"
@@ -316,11 +317,10 @@ def _filter_drop_ddls(
     for f in findings:
         if f.rule_id not in ("REDUNDANT_INDEX", "UNUSED_INDEX") or not f.suggestion:
             continue
-        match = re.search(r'(?:"((?:[^"]|"")+)"|([a-zA-Z0-9_]+))\s*;?\s*$', f.suggestion)
+        match = re.search(rf"{_PG_IDENT_PATTERN}\s*;?\s*$", f.suggestion)
         if not match:
             continue
-        quoted, unquoted = match.groups()
-        target_name = quoted.replace('""', '"') if quoted is not None else unquoted
+        target_name = _unquote_ident(*match.groups())
         if allowed_indexes is not None and target_name not in allowed_indexes:
             continue
         if target_name not in active_indexes:
