@@ -215,7 +215,8 @@ Pour répondre à ces exigences sans compromettre l'intégrité des données, j'
     \draw[arrow] (parser) -- (cat);
     \draw[arrow] (ast) -- (adv);
     \draw[arrow] (cat) -- (adv);
-    \draw[arrow] (adv.south east) |- (hypo.north east);
+    \path (cat.south) -- coordinate (mid23) (bench.north);
+    \draw[arrow] (adv.east) -- ++(0.45,0) |- (mid23) -| (hypo.north);
     \draw[arrow] (hypo) -- (bench);
     \draw[arrow] (parser) -- (ui);
     \draw[arrow] (hypo) -- (ui);
