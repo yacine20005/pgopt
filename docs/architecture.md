@@ -36,7 +36,7 @@ flowchart TD
     ADV --> HYP
 
     HYP --> BENCH["benchmark/runner.py<br/>Warmup + N runs, médiane/P95, hash MD5, nettoyage finally"]
-    RULES --> UI["CLI Typer/Rich (main.py) & TUI Textual OLED (tui/app.py)"]
+    RULES --> UI["CLI Typer/Rich (main.py) & TUI Textual (tui/app.py)"]
     HYP --> UI
     BENCH --> UI
 ```
@@ -52,7 +52,7 @@ flowchart TD
 | `catalog/inspector.py` & `index_advisor.py` & `hypopg.py` | Introspection catalogue, synthèse d'index et validation virtuelle | Règles `E-R-S` / `E-S-R` (`LIMIT`), index partiels et partiels couvrants `INCLUDE` (`0 < n_distinct <= 20`, `freq <= 0.10`), couvrants de jointure, `GIN pg_trgm` (avec vérification `has_extension`), validation `HypoPG` pondérée par `hypopg_relation_size()` et passe combinée multi-tables, DDL `CONCURRENTLY`, audit (`INVALID_INDEX`, `REDUNDANT_INDEX`, `UNUSED_INDEX` excluant les tables partitionnées, `UNINDEXED_FOREIGN_KEY` avec contrôle `is_valid`, `indoption` et `opclass_oids`). |
 | `benchmark/runner.py` & `charts.py` | Protocole Avant/Après reproductible et graphiques PNG | `warmup` + $N$ runs, rang P95 exact (`math.ceil`), hash MD5 multiset ou ordonné (`row_number`), nettoyage `DROP INDEX` garanti dans `finally`. |
 | `dataset/schema.sql`, `seed.py`, `scenarios.py` | Base de test automobile 3NF/BCNF et 12 scénarios `S01`–`S12` | Générateur déterministe SQL `generate_series` + `hashtext()` (~6 s pour 1 030 255 lignes en preset `medium`). |
-| `cli/main.py` & `tui/app.py` | Interfaces utilisateur scriptable et interactive | `Typer` + `Rich` pour CI/terminal ; `Textual` thème *Pitch-Black OLED* avec état réactif `busy`, raccourcis `F1`–`F4`, `Ctrl+L` et `Node Inspector`. |
+| `cli/main.py` & `tui/app.py` | Interfaces utilisateur scriptable et interactive | `Typer` + `Rich` pour CI/terminal ; `Textual` avec état réactif `busy`, raccourcis `F1`–`F4`, `Ctrl+L` et `Node Inspector`. |
 
 ---
 

@@ -1,4 +1,4 @@
-"""Interactive Textual terminal UI for pgopt (Pitch-Black OLED theme)."""
+"""Interactive Textual terminal UI for pgopt."""
 
 from __future__ import annotations
 

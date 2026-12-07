@@ -179,7 +179,7 @@ L'écosystème PostgreSQL propose plusieurs briques spécialisées, mais raremen
 \begin{itemize}[leftmargin=1.5em]
   \item \textbf{Sûreté (RNF1)} : analyse sous transaction strictement \texttt{SET LOCAL TRANSACTION READ ONLY} avec \texttt{statement\_timeout} et \texttt{ROLLBACK} systématique ; génération de DDL non bloquants \texttt{CONCURRENTLY} pour la production, et nettoyage garanti dans un bloc \texttt{finally} des index temporaires créés de manière synchrone durant le banc d'essai isolé.
   \item \textbf{Reproductibilité (RNF2)} : schéma 3NF/BCNF déterministe, graines fixes par \texttt{hashtext()}, suites de tests unitaires et d'intégration en direct sur PostgreSQL 16.
-  \item \textbf{Ergonomie (RNF3)} : séparation nette entre cœur métier Python 3.11, interface CLI scriptable (\texttt{Typer} + \texttt{Rich}) et interface interactive clavier-d'abord (\texttt{Textual} en thème \emph{Pitch-Black OLED}).
+  \item \textbf{Ergonomie (RNF3)} : séparation nette entre cœur métier Python 3.11, interface CLI scriptable (\texttt{Typer} + \texttt{Rich}) et interface interactive clavier-d'abord (\texttt{Textual}).
 \end{itemize}
 
 % ============================================================================
@@ -205,7 +205,7 @@ Pour répondre à ces exigences sans compromettre l'intégrité des données, j'
     \node[accentbox, right=of explain] (parser) {\textbf{Parseur \& Règles} \\ \footnotesize Pydantic v2, \emph{Q-Error}, 7 règles};
     \node[box, right=of parser] (cat) {\textbf{Catalogue PG} \\ \footnotesize \texttt{pg\_stats}, \texttt{pg\_index}, \texttt{pg\_constraint}};
 
-    \node[box, below=of explain] (ui) {\textbf{Interfaces CLI / TUI} \\ \footnotesize \texttt{Rich} \& \texttt{Textual OLED}};
+    \node[box, below=of explain] (ui) {\textbf{Interfaces CLI / TUI} \\ \footnotesize \texttt{Rich} \& \texttt{Textual}};
     \node[accentbox, right=of ui] (hypo) {\textbf{Validation \texttt{HypoPG}} \\ \footnotesize Coût virtuel avant création};
     \node[box, right=of hypo] (bench) {\textbf{Benchmark Avant/Après} \\ \footnotesize Médiane/P95 + hash MD5 + PNG};
 
@@ -327,7 +327,7 @@ Les candidats B-tree sont ensuite injectés via \texttt{hypopg\_create\_index()}
 \begin{figure}[H]
   \centering
   \includegraphics[width=0.92\linewidth]{tui_plan.png}
-  \caption{Interface interactive \texttt{Textual} (\emph{Pitch-Black OLED}) — onglet \emph{Plan} et \emph{Node Inspector} sur \texttt{S02}}
+  \caption{Interface interactive \texttt{Textual} — onglet \emph{Plan} et \emph{Node Inspector} sur \texttt{S02}}
 \end{figure}
 
 \begin{figure}[H]
@@ -484,7 +484,7 @@ Conformément aux consignes obligatoires du sujet (\emph{Projets en bases de don
 \begin{itemize}[leftmargin=1.5em]
   \item \textbf{Phase 0 \& 1 (Infrastructure \& Jeu de données)} : configuration Docker (\texttt{PostgreSQL 16} + \texttt{hypopg}), schéma relationnel 7 tables, générateur déterministe \texttt{seed.py} et scénarios \texttt{S01}–\texttt{S12}.
   \item \textbf{Phase 2 \& 3 (Cœur d'analyse et d'optimisation)} : exécution sécurisée \texttt{READ ONLY}/\texttt{ROLLBACK}, parseur \texttt{EXPLAIN JSON} (Pydantic v2), 7 règles diagnostiques, réécritures AST \texttt{sqlglot}, \texttt{Index Advisor}, intégration \texttt{HypoPG} et audit catalogue.
-  \item \textbf{Phase 4 \& 5 (Benchmark, CLI \& TUI)} : runner Avant/Après avec empreinte MD5, graphiques Matplotlib, CLI \texttt{Rich}, TUI \texttt{Textual} (\emph{Pitch-Black OLED}), et captures de démonstration.
+  \item \textbf{Phase 4 \& 5 (Benchmark, CLI \& TUI)} : runner Avant/Après avec empreinte MD5, graphiques Matplotlib, CLI \texttt{Rich}, TUI \texttt{Textual}, et captures de démonstration.
   \item \textbf{Phase 6 (Documentation académique \& revue qualité)} : aide à la structuration de \texttt{docs/architecture.md}, de ce rapport LaTeX et du support Beamer à partir des résultats réellement mesurés.
 \end{itemize}
 
@@ -496,7 +496,7 @@ J'ai utilisé cet assistant pour l'analyse croisée des supports de cours et du 
   \item \emph{« Analyse le sujet n°9 et les supports de cours BDD afin d'identifier les choix techniques et ponts théoriques pertinents. »} $\rightarrow$ J'ai retenu un moteur 100\,\% déterministe sans appel LLM, avec schéma automobile relationnel et double validation (\texttt{HypoPG} + benchmark MD5).
   \item \emph{« Utilisons Pydantic pour simplifier le parseur JSON, puis normalisons les durées parallèles sous Gather. »} $\rightarrow$ Modélisation \texttt{PlanNode} et parseur concis de 83 lignes (\texttt{plan/parser.py}).
   \item \emph{« Lance une revue qualité pour simplifier le code et corriger les défauts avant de poursuivre. »} $\rightarrow$ Suppression de code mort, correction du calcul de rang P95, échappement Rich/PostgreSQL et garde de concurrence dans le TUI.
-  \item \emph{« Améliore l'interface TUI avec un thème sombre OLED et vérifie les captures puis réalise un audit multi-critères complet. »} $\rightarrow$ Refonte \texttt{Textual} thème \texttt{oled-black}, vérification \texttt{NOT NULL} sur \texttt{NOT IN}, détection \texttt{INVALID\_INDEX}/\texttt{opclass}, \texttt{HypoPG} combiné multi-tables, index partiel couvrant sur \texttt{S03}, et validation finale de \textbf{63 tests} automatisés.
+  \item \emph{« Améliore l'interface TUI avec un thème sombre et vérifie les captures puis réalise un audit multi-critères complet. »} $\rightarrow$ Refonte de l'interface \texttt{Textual}, vérification \texttt{NOT NULL} sur \texttt{NOT IN}, détection \texttt{INVALID\_INDEX}/\texttt{opclass}, \texttt{HypoPG} combiné multi-tables, index partiel couvrant sur \texttt{S03}, et validation finale de \textbf{63 tests} automatisés.
 \end{enumerate}
 
 \subsection{Vérification et responsabilité}
