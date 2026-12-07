@@ -79,17 +79,17 @@ Chaque fichier, commande et résultat est vérifié localement (63 tests `pytest
 > **Outils système installés (via Homebrew)** : `colima` (`0.10.3`) et sa dépendance `lima` (`2.3.0`) pour exécuter un démon Docker 100 % CLI sans interface graphique Docker Desktop (`colima start --vm-type vz --cpu 2 --memory 4`, port hôte `5433` pour éviter tout conflit avec PostgreSQL 18 natif sur `5432`).  
 > **Dépendances Python** : toutes isolées dans l'environnement virtuel `/Users/yacine/Perso/pgopt/.venv` (Python 3.11.18 via `/opt/homebrew/bin/python3.11`).
 
-| Date | Composant / Paquet | Version | Emplacement |
-|---|---|---|---|
-| 2026-12-05 | `colima` (Homebrew) | `0.10.3` | `/opt/homebrew/Cellar/colima/0.10.3` |
-| 2026-12-05 | `lima` (dépendance Homebrew) | `2.3.0` | `/opt/homebrew/Cellar/lima/2.3.0` |
-| 2026-12-05 | `pip` | `26.3` | `.venv` |
-| 2026-12-05 | `psycopg` / `psycopg-binary` | `3.3.9` | `.venv` |
-| 2026-12-05 | `sqlglot` | `30.38.0` | `.venv` |
-| 2026-12-05 | `typer` | `0.29.3` | `.venv` |
-| 2026-12-05 | `rich` | `15.0.0` | `.venv` |
-| 2026-12-05 | `textual` | `8.2.8` | `.venv` |
-| 2026-12-05 | `matplotlib` | `3.11.2` | `.venv` |
-| 2026-12-05 | `pytest` | `9.2.0` | `.venv` |
-| 2026-12-05 | `ruff` | `0.17.6` | `.venv` |
-| 2026-12-05 | `pgopt` (editable) | `0.1.0` | `.venv` -> `src/pgopt` |
+| Composant / Paquet | Version | Emplacement |
+|---|---|---|
+| `colima` (Homebrew) | `0.10.3` | `/opt/homebrew/Cellar/colima/0.10.3` |
+| `lima` (dépendance Homebrew) | `2.3.0` | `/opt/homebrew/Cellar/lima/2.3.0` |
+| `pip` | `26.3` | `.venv` |
+| `psycopg` / `psycopg-binary` | `3.3.9` | `.venv` |
+| `sqlglot` | `30.38.0` | `.venv` |
+| `typer` | `0.29.3` | `.venv` |
+| `rich` | `15.0.0` | `.venv` |
+| `textual` | `8.2.8` | `.venv` |
+| `matplotlib` | `3.11.2` | `.venv` |
+| `pytest` | `9.2.0` | `.venv` |
+| `ruff` | `0.17.6` | `.venv` |
+| `pgopt` (editable) | `0.1.0` | `.venv` -> `src/pgopt` |
