@@ -9,7 +9,7 @@ description = "Deterministic PostgreSQL execution plan analyzer and SQL query op
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
-authors = [{ name = "Yacine" }]
+authors = [{ name = "Yacine HAMADOUCHE" }]
 keywords = [
     "postgresql",
     "sql",
